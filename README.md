@@ -19,6 +19,8 @@ Asymptote Launcher 1.21.1 NeoForge
 
 Asymptote-1.21.1-*-portable.exe — переносимый вариант без самообновления.
 
+В релизе также лежит Asymptote-Launcher-*-source.zip с исходниками. GitHub дополнительно показывает автоматический Source code (zip) для тега.
+
 Разработка
 Нужен Node.js 22.12+. Java 21 ставится автоматически.
 
