@@ -57,6 +57,7 @@ export interface SyncReport {
 export interface LauncherSnapshot {
   settings: LauncherSettings
   account: Account | null
+  appVersion: string
   gameRunning: boolean
   installDir: string
   totalMemoryGb: number

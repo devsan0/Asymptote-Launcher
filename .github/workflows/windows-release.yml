@@ -18,6 +18,13 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run dist:win
+      - name: Create source archive
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          git archive --format=zip --output "release/Asymptote-Launcher-$version-source.zip" HEAD
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -36,6 +43,7 @@ jobs:
             release/Asymptote-Setup-*.exe
             release/Asymptote-Setup-*.exe.blockmap
             release/Asymptote-1.21.1-*-portable.exe
+            release/Asymptote-Launcher-*-source.zip
             release/latest.yml
           fail_on_unmatched_files: true
           generate_release_notes: true

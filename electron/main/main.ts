@@ -22,7 +22,7 @@ globalThis.broadcastGameState = (running) => send('launcher:game-state', running
 
 function snapshot() {
   const settings = getSettings()
-  return { settings, account: getAccount(), gameRunning: isGameRunning(), installDir: installDir(), ...memoryLimits() }
+  return { settings, account: getAccount(), appVersion: app.getVersion(), gameRunning: isGameRunning(), installDir: installDir(), ...memoryLimits() }
 }
 
 function packUrl() {

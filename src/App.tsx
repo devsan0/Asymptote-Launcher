@@ -124,7 +124,7 @@ export default function App() {
         </button>)}
       </nav>
       <div className="sidebar-bottom">
-        <p>Asymptote Launcher<br /><span>1.2.0</span></p>
+        <p>Asymptote Launcher<br /><span>{snapshot?.appVersion || '—'}</span></p>
       </div>
     </aside>
 
