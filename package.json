@@ -1,0 +1,100 @@
+{
+  "name": "asymptote-launcher",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "Windows launcher for a Minecraft 1.21.1 NeoForge server with GitHub modpack sync.",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build:electron": "esbuild electron/main/main.ts --bundle --platform=node --format=cjs --external:electron --external:electron-updater --external:minecraft-launcher-core --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
+    "dev:desktop": "npm run build:electron && concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:3000 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:3000 electron .\"",
+    "build": "tsc -b && npm run build:electron && vite build",
+    "typecheck": "tsc -b && tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "preview": "vite preview",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
+    "dist:installer": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "ru.asymptote.neoforge1211",
+    "productName": "Asymptote 1.21.1",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "win": {
+      "icon": "public/icon-512.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "Asymptote-Setup-${version}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Asymptote 1.21.1",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "Asymptote-1.21.1-${version}-portable.${ext}",
+      "requestExecutionLevel": "user"
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/devsan0/Asymptote-Launcher/releases/latest/download"
+    },
+    "asar": true,
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2",
+    "lucide-react": "^0.562.0",
+    "minecraft-launcher-core": "^3.18.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.5",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
+    "autoprefixer": "^10.4.23",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "electron": "^42.3.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.27.2",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^3.4.19",
+    "tailwindcss-animate": "^1.0.7",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.4",
+    "vite": "^7.2.4",
+    "vite-plugin-pwa": "^1.2.0",
+    "vitest": "^4.1.8",
+    "wait-on": "^9.0.4"
+  },
+  "overrides": {
+    "request": {
+      "form-data": "2.5.6",
+      "qs": "6.17.1",
+      "tough-cookie": "4.1.4"
+    },
+    "adm-zip": "0.6.1"
+  }
+}

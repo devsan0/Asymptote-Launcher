@@ -1,0 +1,97 @@
+export type AccountKind = 'offline'
+
+export interface Account {
+  kind: AccountKind
+  name: string
+  uuid: string
+}
+
+export interface LauncherSettings {
+  serverName: string
+  serverAddress: string
+  manifestUrl: string
+  minecraftVersion: '1.21.1'
+  neoForgeVersion: string
+  memoryGb: number
+  autoConnect: boolean
+  closeOnLaunch: boolean
+}
+
+export interface ManagedFile {
+  path: string
+  url: string
+  sha256: string
+  size: number
+}
+
+export interface PackEntry {
+  path: string
+  name: string
+  size: number
+  enabled: boolean
+}
+
+export interface PackManifest {
+  schemaVersion: 1
+  packName: string
+  packVersion: string
+  minecraftVersion: '1.21.1'
+  neoForgeVersion: string
+  changelog?: string
+  files: ManagedFile[]
+}
+
+export interface SyncReport {
+  status: 'current' | 'updates' | 'synced'
+  packName: string
+  packVersion: string
+  totalFiles: number
+  changedFiles: number
+  removedFiles: number
+  totalBytes: number
+  changedBytes: number
+  files: ManagedFile[]
+  entries: PackEntry[]
+}
+
+export interface LauncherSnapshot {
+  settings: LauncherSettings
+  account: Account | null
+  gameRunning: boolean
+  installDir: string
+  totalMemoryGb: number
+  maxMemoryGb: number
+}
+
+export interface ProgressEvent {
+  phase: 'manifest' | 'verify' | 'download' | 'install' | 'launch' | 'game'
+  message: string
+  current: number
+  total: number
+  percent: number
+  fileName?: string
+}
+
+export type GameLogType = 'info' | 'stdout' | 'stderr' | 'error'
+
+export interface GameLogEvent {
+  type: GameLogType
+  text: string
+  time: string
+}
+
+export interface LauncherApi {
+  getSnapshot(): Promise<LauncherSnapshot>
+  saveSettings(settings: LauncherSettings): Promise<LauncherSnapshot>
+  loginOffline(name: string): Promise<Account>
+  logout(): Promise<void>
+  checkPack(): Promise<SyncReport>
+  syncPack(): Promise<SyncReport>
+  launchGame(): Promise<void>
+  openInstallFolder(): Promise<void>
+  setModEnabled(path: string, enabled: boolean): Promise<void>
+  openExternal(url: string): Promise<void>
+  onProgress(callback: (event: ProgressEvent) => void): () => void
+  onLog(callback: (event: GameLogEvent) => void): () => void
+  onGameState(callback: (running: boolean) => void): () => void
+}
