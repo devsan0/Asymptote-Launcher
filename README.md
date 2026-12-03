@@ -25,5 +25,4 @@ Asymptote-1.21.1-*-portable.exe — переносимый вариант без
 ```powershell
 npm install
 npm run dev:desktop
-npm test
-npm run typecheck
+npm run dist:win
