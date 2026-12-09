@@ -41,9 +41,6 @@ jobs:
         with:
           files: |
             release/Asymptote-Setup-*.exe
-            release/Asymptote-Setup-*.exe.blockmap
-            release/Asymptote-1.21.1-*-portable.exe
             release/Asymptote-Launcher-*-source.zip
-            release/latest.yml
           fail_on_unmatched_files: true
           generate_release_notes: true
