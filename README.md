@@ -19,9 +19,7 @@ Asymptote Launcher
 Установите и запустите ярлык Asymptote 1.21.1.
 Введите ник.
 
-Asymptote-1.21.1-*-portable.exe — переносимый вариант без самообновления.
-
-В релизе также лежит Asymptote-Launcher-*-source.zip с исходниками. GitHub дополнительно показывает автоматический Source code (zip) для тега.
+В релизе также лежит архив с исходниками Asymptote-Launcher-*-source.zip. GitHub дополнительно показывает автоматический Source code (zip) для тега.
 
 Разработка
 Нужен Node.js 22.12+. Подходящая версия Java ставится автоматически.
