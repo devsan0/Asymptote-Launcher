@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { LauncherApi, LauncherSettings } from '../src/types/launcher'
+import type { LauncherApi, LauncherSettings, LoaderKind } from '../src/types/launcher'
 
 function subscribe<T>(channel: string, callback: (event: T) => void) {
   const listener = (_event: unknown, payload: T) => callback(payload)
@@ -18,6 +18,8 @@ const api: LauncherApi = {
   openInstallFolder: () => ipcRenderer.invoke('launcher:open-folder'),
   setModEnabled: (path: string, enabled: boolean) => ipcRenderer.invoke('launcher:set-mod-enabled', path, enabled),
   openExternal: (url: string) => ipcRenderer.invoke('launcher:open-external', url),
+  listMinecraftVersions: () => ipcRenderer.invoke('launcher:list-minecraft-versions'),
+  listLoaderVersions: (loader: LoaderKind, minecraftVersion: string) => ipcRenderer.invoke('launcher:list-loader-versions', loader, minecraftVersion),
   onProgress: (callback) => subscribe('launcher:progress', callback),
   onLog: (callback) => subscribe('launcher:log', callback),
   onGameState: (callback) => subscribe('launcher:game-state', callback),

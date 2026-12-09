@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Box, Check, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
 import Modal from './components/Modal'
+import VersionSelect, { type VersionOption } from './components/VersionSelect'
 import { mockLauncher } from './lib/mockLauncher'
-import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
+import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, LoaderKind, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
 import landscape from './assets/asymptote-aeronautics.png'
 
 const api = window.launcher || mockLauncher
@@ -14,6 +15,20 @@ const nav = [
   { id: 'pack' as const, label: 'Сборка', icon: Package },
   { id: 'logs' as const, label: 'Журнал', icon: ScrollText },
   { id: 'settings' as const, label: 'Настройки', icon: Settings },
+]
+
+const LOADER_LABELS: Record<LoaderKind, string> = {
+  vanilla: 'Vanilla',
+  neoforge: 'NeoForge',
+  forge: 'Forge',
+  fabric: 'Fabric',
+}
+
+const loaderOptions: VersionOption[] = [
+  { value: 'neoforge', label: 'NeoForge', hint: 'Загрузчик для современных сборок' },
+  { value: 'forge', label: 'Forge', hint: 'Классический загрузчик модов' },
+  { value: 'fabric', label: 'Fabric', hint: 'Лёгкий загрузчик модов' },
+  { value: 'vanilla', label: 'Vanilla', hint: 'Чистый Minecraft без модов' },
 ]
 
 function bytes(value: number) {
@@ -34,6 +49,10 @@ export default function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState<LauncherSettings | null>(null)
+  const [minecraftVersions, setMinecraftVersions] = useState<MinecraftVersionInfo[]>([])
+  const [minecraftLoading, setMinecraftLoading] = useState(true)
+  const [loaderVersions, setLoaderVersions] = useState<string[]>([])
+  const [loaderLoading, setLoaderLoading] = useState(false)
 
   useEffect(() => {
     void api.getSnapshot().then((value) => { setSnapshot(value); setDraft(value.settings) }).catch((e) => setError(String(e.message || e)))
@@ -42,6 +61,47 @@ export default function App() {
     const offState = api.onGameState((running) => setSnapshot((current) => current ? { ...current, gameRunning: running } : current))
     return () => { offProgress(); offLog(); offState() }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setMinecraftLoading(true)
+    void api.listMinecraftVersions()
+      // The main process already returns stable releases from 1.12.2 on,
+      // newest first.
+      .then((list) => { if (!cancelled) setMinecraftVersions(list) })
+      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
+      .finally(() => { if (!cancelled) setMinecraftLoading(false) })
+    return () => { cancelled = true }
+  }, [])
+
+  const draftLoader = draft?.loader
+  const draftMinecraft = draft?.minecraftVersion
+  useEffect(() => {
+    if (!draftLoader || !draftMinecraft || draftLoader === 'vanilla') {
+      setLoaderVersions([])
+      setLoaderLoading(false)
+      return
+    }
+    let cancelled = false
+    setLoaderLoading(true)
+    void api.listLoaderVersions(draftLoader, draftMinecraft)
+      .then((list) => {
+        if (cancelled) return
+        setLoaderVersions(list)
+        setDraft((current) => {
+          if (!current) return current
+          if (!current.loaderVersion || list.includes(current.loaderVersion)) return current
+          return { ...current, loaderVersion: '' }
+        })
+      })
+      .catch((e) => {
+        if (cancelled) return
+        setLoaderVersions([])
+        setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => { if (!cancelled) setLoaderLoading(false) })
+    return () => { cancelled = true }
+  }, [draftLoader, draftMinecraft])
 
   const run = async (action: Exclude<Busy, null>, task: () => Promise<SyncReport | void>) => {
     setBusy(action); setError(''); setNotice('')
@@ -112,11 +172,22 @@ export default function App() {
 
   if (!snapshot || !settings || !draft) return <main className="loading-screen"><Cog className="spin" size={38} /><p>Загружаем лаунчер…</p></main>
 
+  const minecraftOptions: VersionOption[] = minecraftVersions.map((version, index) => ({
+    value: version.id,
+    label: version.id,
+    hint: index === 0 ? 'последний релиз' : undefined,
+  }))
+  const loaderVersionOptions: VersionOption[] = draft.loader === 'vanilla' ? [] : [
+    { value: '', label: 'Последняя стабильная (авто)', hint: loaderVersions[0] ? `Сейчас: ${loaderVersions[0]}` : undefined },
+    ...loaderVersions.map((version, index) => ({ value: version, label: version, hint: index === 0 ? 'последняя' : undefined })),
+  ]
+  const loaderLabel = LOADER_LABELS[draft.loader]
+
   return <div className="launcher-shell">
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('play')} aria-label="На главную">
         <span className="brand-mark"><Cog size={29} strokeWidth={1.6} /></span>
-        <span><strong>ASYMPTOTE</strong><small>LAUNCHER · 1.21.1</small></span>
+        <span><strong>ASYMPTOTE</strong><small>LAUNCHER · {snapshot.appVersion}</small></span>
       </button>
       <nav aria-label="Основная навигация">
         {nav.map((item, index) => <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setPage(item.id)}>
@@ -150,6 +221,10 @@ export default function App() {
               </button>
               <button className="secondary-button" onClick={() => void run('check', api.checkPack)} disabled={busy !== null}><RefreshCw size={17} className={busy === 'check' ? 'spin' : ''} />Проверить обновления</button>
             </div>
+            <div className="hero-meta">
+              <span>MINECRAFT<strong>{settings.minecraftVersion}</strong></span>
+              <span>ЯДРО<strong>{LOADER_LABELS[settings.loader]}{settings.loaderVersion ? ` ${settings.loaderVersion}` : ''}</strong></span>
+            </div>
           </div>
         </section>}
 
@@ -175,7 +250,7 @@ export default function App() {
         </section>}
 
         {page === 'logs' && <section className="content-page">
-          <div className="section-heading"><div><span className="eyebrow">ДИАГНОСТИКА</span><h1>Журнал запуска</h1><p>События синхронизации, установки NeoForge и игрового процесса.</p></div><button className="secondary-button" onClick={() => setLogs([])}><X size={17} />Очистить</button></div>
+          <div className="section-heading"><div><span className="eyebrow">ДИАГНОСТИКА</span><h1>Журнал запуска</h1><p>События синхронизации, установки ядра и игрового процесса.</p></div><button className="secondary-button" onClick={() => setLogs([])}><X size={17} />Очистить</button></div>
           <div className="terminal" aria-live="polite"><div className="terminal-head"><Terminal size={16} /><span>launcher.log</span><span>{logs.length} строк</span></div>{logs.length ? logs.map((log, index) => <div className={`log-line ${log.type}`} key={index}><time>{new Date(log.time).toLocaleTimeString('ru-RU')}</time><span>{log.type.toUpperCase()}</span><pre>{log.text}</pre></div>) : <div className="empty-state"><ScrollText size={30} /><p>Журнал пуст.</p></div>}</div>
         </section>}
 
@@ -186,7 +261,12 @@ export default function App() {
               <label>Название сервера<input value={draft.serverName} onChange={(e) => setDraft({ ...draft, serverName: e.target.value })} required /></label>
               <label>Адрес сервера<input value={draft.serverAddress} onChange={(e) => setDraft({ ...draft, serverAddress: e.target.value })} placeholder="play.server.ru:25565" /></label>
               <label className="full">URL raw manifest.json<input value={draft.manifestUrl} onChange={(e) => setDraft({ ...draft, manifestUrl: e.target.value })} type="url" required /><small>Файл должен быть доступен по HTTPS без авторизации.</small></label>
-              <label>Minecraft<input value="1.21.1" disabled /></label><label>Версия NeoForge<input value={draft.neoForgeVersion} onChange={(e) => setDraft({ ...draft, neoForgeVersion: e.target.value })} pattern="\d+\.\d+\.\d+" required /></label>
+            </div></fieldset>
+            <fieldset><legend>Версия игры</legend><div className="form-grid">
+              <label>Minecraft<VersionSelect value={draft.minecraftVersion} options={minecraftOptions} onChange={(value) => setDraft({ ...draft, minecraftVersion: value, loaderVersion: '' })} loading={minecraftLoading} ariaLabel="Версия Minecraft" emptyText="Не удалось загрузить список версий" /><small>Стабильные релизы Mojang с 1.12.2 и новее.</small></label>
+              <label>Ядро<VersionSelect value={draft.loader} options={loaderOptions} onChange={(value) => setDraft({ ...draft, loader: value as LoaderKind, loaderVersion: '' })} ariaLabel="Ядро игры" /><small>Forge, NeoForge, Fabric или чистый Vanilla.</small></label>
+              {draft.loader !== 'vanilla' && <label>Версия {loaderLabel}<VersionSelect value={draft.loaderVersion} options={loaderVersionOptions} onChange={(value) => setDraft({ ...draft, loaderVersion: value })} loading={loaderLoading} ariaLabel={`Версия ${loaderLabel}`} emptyText={`Нет версий ${loaderLabel} для ${draft.minecraftVersion}`} /><small>«Последняя стабильная» подставляется при запуске.</small></label>}
+              <p className="field-note full"><CloudDownload size={14} />Сборка с сервера синхронизируется только при совпадении версии Minecraft и ядра с manifest.json.</p>
             </div></fieldset>
             <fieldset><legend>Запуск игры</legend><div className="form-grid">
               <label>Оперативная память: {draft.memoryGb} ГБ<input type="range" min="2" max={snapshot.maxMemoryGb} step="1" value={Math.min(draft.memoryGb, snapshot.maxMemoryGb)} onChange={(e) => setDraft({ ...draft, memoryGb: Number(e.target.value) })} /></label>

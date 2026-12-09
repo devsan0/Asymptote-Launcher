@@ -11,9 +11,7 @@ import { dataDir } from './store'
 const exec = promisify(execFile)
 
 const RUNTIME_INDEX = 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json'
-const RUNTIME_COMPONENT = 'java-runtime-delta'
 const RUNTIME_PLATFORM = 'windows-x64'
-const REQUIRED_MAJOR = 21
 
 type Emit = (event: ProgressEvent) => void
 
@@ -34,12 +32,80 @@ interface RuntimeIndex {
   }
 }
 
-function managedRuntimeDir() {
-  return path.join(dataDir(), 'runtime', RUNTIME_COMPONENT)
+export interface JavaRequirement {
+  major: number
+  component: string
+  label: string
 }
 
-export function managedJavaPath() {
-  return path.join(managedRuntimeDir(), 'bin', 'java.exe')
+const VERSION_MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+const metadataCache = new Map<string, JavaRequirement>()
+let manifestCache: { at: number; versions: Array<{ id: string; url: string }> } | null = null
+
+function parseRelease(value: string): number[] | null {
+  const match = value.match(/^1\.(\d+)(?:\.(\d+))?/)
+  if (!match) return null
+  return [1, Number(match[1]), Number(match[2] || 0)]
+}
+
+/** Offline fallback: Minecraft 1.20.5+ needs Java 21, 1.18–1.20.4 Java 17, older versions Java 8. */
+export function javaRequirement(minecraftVersion: string): JavaRequirement {
+  const release = parseRelease(minecraftVersion)
+  if (!release) return { major: 21, component: 'java-runtime-delta', label: 'Java 21' }
+  const [, minor, patch] = release
+  if (minor > 20 || (minor === 20 && patch >= 5)) return { major: 21, component: 'java-runtime-delta', label: 'Java 21' }
+  if (minor >= 18) return { major: 17, component: 'java-runtime-gamma', label: 'Java 17' }
+  if (minor === 17) return { major: 17, component: 'java-runtime-beta', label: 'Java 17' }
+  return { major: 8, component: 'jre-legacy', label: 'Java 8' }
+}
+
+interface MojangVersionManifest {
+  versions?: Array<{ id?: string; url?: string }>
+}
+
+interface MojangVersionJson {
+  javaVersion?: { component?: string; majorVersion?: number }
+}
+
+/**
+ * Mojang publishes the exact Java runtime in every version JSON. Using it
+ * keeps future Minecraft releases (for example the 26.x line) working without
+ * having to hardcode their Java version.
+ */
+export async function resolveJavaRequirement(minecraftVersion: string): Promise<JavaRequirement> {
+  const cached = metadataCache.get(minecraftVersion)
+  if (cached) return cached
+  try {
+    if (!manifestCache || Date.now() - manifestCache.at > 10 * 60_000) {
+      const manifest = await fetchJson<MojangVersionManifest>(VERSION_MANIFEST)
+      manifestCache = {
+        at: Date.now(),
+        versions: (manifest.versions || []).filter((entry): entry is { id: string; url: string } => Boolean(entry?.id && entry?.url)),
+      }
+    }
+    const entry = manifestCache.versions.find((version) => version.id === minecraftVersion)
+    if (entry) {
+      const versionJson = await fetchJson<MojangVersionJson>(entry.url)
+      const major = Number(versionJson.javaVersion?.majorVersion)
+      const component = versionJson.javaVersion?.component
+      if (component && Number.isFinite(major) && major > 0) {
+        const requirement = { major, component, label: `Java ${major}` }
+        metadataCache.set(minecraftVersion, requirement)
+        return requirement
+      }
+    }
+  } catch {
+    // Offline or Mojang is unavailable — use the built-in mapping below.
+  }
+  return javaRequirement(minecraftVersion)
+}
+
+function managedRuntimeDir(component: string) {
+  return path.join(dataDir(), 'runtime', component)
+}
+
+export function managedJavaPath(component: string) {
+  return path.join(managedRuntimeDir(component), 'bin', 'java.exe')
 }
 
 async function javaMajor(candidate: string): Promise<number | null> {
@@ -48,13 +114,18 @@ async function javaMajor(candidate: string): Promise<number | null> {
     const output = `${stdout}\n${stderr}`
     const match = output.match(/version "(\d+)(?:\.|")/)
     if (!match) return null
-    const major = Number(match[1])
-    // Minecraft 1.21.1 needs a 64-bit Java 21+ runtime.
-    if (major < REQUIRED_MAJOR || !/64-Bit/i.test(output)) return null
-    return major
+    if (!/64-Bit/i.test(output)) return null
+    return Number(match[1])
   } catch {
     return null
   }
+}
+
+function javaMatches(major: number, requirement: JavaRequirement) {
+  // Legacy Minecraft (1.16 and older) breaks on modern Java, so only accept
+  // Java 8–16 there. For 1.17+ a newer runtime is fine.
+  if (requirement.major === 8) return major >= 8 && major <= 16
+  return major >= requirement.major
 }
 
 async function findJavaUnder(root: string, depth: number, found: string[], budget: { left: number }) {
@@ -107,20 +178,21 @@ async function installedJavaCandidates(): Promise<string[]> {
   return found
 }
 
-export async function detectJava(): Promise<string | null> {
+export async function detectJava(requirement: JavaRequirement): Promise<string | null> {
   const candidates: string[] = []
   const add = (value: string) => {
     if (value && !candidates.includes(value)) candidates.push(value)
   }
 
   if (process.env.JAVA_HOME) add(path.join(process.env.JAVA_HOME, 'bin', 'java.exe'))
-  add(managedJavaPath())
+  add(managedJavaPath(requirement.component))
   for (const candidate of await installedJavaCandidates()) add(candidate)
   add('java')
 
   for (const candidate of candidates) {
     if (candidate !== 'java' && !fs.existsSync(candidate)) continue
-    if (await javaMajor(candidate)) return candidate
+    const major = await javaMajor(candidate)
+    if (major !== null && javaMatches(major, requirement)) return candidate
   }
   return null
 }
@@ -128,7 +200,7 @@ export async function detectJava(): Promise<string | null> {
 async function fetchJson<T>(url: string, timeout = 30_000): Promise<T> {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(timeout),
-    headers: { 'User-Agent': 'Asymptote-Launcher/1.1' },
+    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`)
   return await response.json() as T
@@ -167,15 +239,15 @@ async function mapLimit<T>(items: T[], limit: number, worker: (item: T) => Promi
   await Promise.all(workers)
 }
 
-async function downloadRuntime(emit: Emit) {
-  emit({ phase: 'install', message: 'Java 21 не найдена — скачиваем среду выполнения…', current: 0, total: 1, percent: 0 })
+async function downloadRuntime(emit: Emit, requirement: JavaRequirement) {
+  emit({ phase: 'install', message: `${requirement.label} не найдена — скачиваем среду выполнения…`, current: 0, total: 1, percent: 0 })
 
   const index = await fetchJson<RuntimeIndex>(RUNTIME_INDEX)
-  const entry = index[RUNTIME_PLATFORM]?.[RUNTIME_COMPONENT]?.[0]
-  if (!entry?.manifest?.url) throw new Error('Mojang не вернул ссылку на Java 21 для Windows x64.')
+  const entry = index[RUNTIME_PLATFORM]?.[requirement.component]?.[0]
+  if (!entry?.manifest?.url) throw new Error(`Mojang не вернул ссылку на ${requirement.label} для Windows x64.`)
 
   const manifest = await fetchJson<RuntimeManifest>(entry.manifest.url)
-  const root = managedRuntimeDir()
+  const root = managedRuntimeDir(requirement.component)
   await fs.promises.mkdir(root, { recursive: true })
 
   const files = Object.entries(manifest.files || {}).filter(([, file]) => file.type === 'file' && file.downloads?.raw?.url)
@@ -192,7 +264,7 @@ async function downloadRuntime(emit: Emit) {
       try {
         const response = await fetch(raw.url, {
           signal: AbortSignal.timeout(120_000),
-          headers: { 'User-Agent': 'Asymptote-Launcher/1.1' },
+          headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
         })
         if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}: ${relative}`)
         const hash = crypto.createHash('sha1')
@@ -210,7 +282,7 @@ async function downloadRuntime(emit: Emit) {
     completedBytes += Number(raw.size || 0)
     emit({
       phase: 'install',
-      message: 'Скачиваем Java 21…',
+      message: `Скачиваем ${requirement.label}…`,
       current: completedBytes,
       total: Math.max(totalBytes, 1),
       percent: totalBytes ? Math.round(completedBytes / totalBytes * 100) : 0,
@@ -218,12 +290,13 @@ async function downloadRuntime(emit: Emit) {
   })
 }
 
-export async function ensureJava(emit: Emit): Promise<string> {
-  const found = await detectJava()
+export async function ensureJava(emit: Emit, minecraftVersion: string): Promise<string> {
+  const requirement = await resolveJavaRequirement(minecraftVersion)
+  const found = await detectJava(requirement)
   if (found) return found
 
-  await downloadRuntime(emit)
-  const installed = await detectJava()
-  if (!installed) throw new Error('Java 21 скачана, но не запускается. Перезапустите лаунчер или установите Java 21 вручную.')
+  await downloadRuntime(emit, requirement)
+  const installed = await detectJava(requirement)
+  if (!installed) throw new Error(`${requirement.label} скачана, но не запускается. Перезапустите лаунчер или установите ${requirement.label} вручную.`)
   return installed
 }

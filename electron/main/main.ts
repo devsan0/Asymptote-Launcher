@@ -1,12 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
-import type { LauncherSettings, ProgressEvent, GameLogEvent } from '../../src/types/launcher'
-import { getSettings, saveSettings, getAccount, saveOfflineAccount, clearAccount, installDir, isPackConfigured } from './store'
-import { checkPack, syncPack, setModEnabled } from './sync'
+import type { LauncherSettings, ProgressEvent, GameLogEvent, LoaderKind } from '../../src/types/launcher'
+import { getSettings, saveSettings, getAccount, saveOfflineAccount, clearAccount, gameDir, isPackConfigured } from './store'
+import { checkPack, syncPack, setModEnabled, PackCompatibilityError, type PackTarget } from './sync'
 import { isGameRunning, launchGame } from './game'
 import { memoryLimits } from './memory'
 import { promptPendingUpdateIfAny, setupAutoUpdater } from './updater'
+import { listLoaderVersions, listMinecraftVersions } from './versions'
 
 declare global {
   var broadcastProgress: ((event: ProgressEvent) => void) | undefined
@@ -22,13 +23,21 @@ globalThis.broadcastGameState = (running) => send('launcher:game-state', running
 
 function snapshot() {
   const settings = getSettings()
-  return { settings, account: getAccount(), appVersion: app.getVersion(), gameRunning: isGameRunning(), installDir: installDir(), ...memoryLimits() }
+  return { settings, account: getAccount(), appVersion: app.getVersion(), gameRunning: isGameRunning(), installDir: gameDir(settings), ...memoryLimits() }
 }
 
 function packUrl() {
   const url = getSettings().manifestUrl
   if (!isPackConfigured(url)) throw new Error('Сборка не настроена: укажите ссылку на manifest.json в настройках.')
   return url
+}
+
+function packTarget(settings: LauncherSettings): PackTarget {
+  return { minecraftVersion: settings.minecraftVersion, loader: settings.loader }
+}
+
+function emitProgress(event: Omit<ProgressEvent, 'percent'> & { percent?: number }) {
+  globalThis.broadcastProgress?.({ ...event, percent: event.total ? Math.round(event.current / event.total * 100) : 0 })
 }
 
 async function createWindow() {
@@ -63,20 +72,35 @@ app.whenReady().then(async () => {
   })
   ipcMain.handle('launcher:login-offline', (_event, name: string) => saveOfflineAccount(name))
   ipcMain.handle('launcher:logout', () => clearAccount())
-  ipcMain.handle('launcher:check-pack', () => checkPack(packUrl(), (event) => globalThis.broadcastProgress?.({ ...event, percent: event.total ? Math.round(event.current / event.total * 100) : 0 })))
-  ipcMain.handle('launcher:sync-pack', () => syncPack(packUrl(), (event) => globalThis.broadcastProgress?.({ ...event, percent: event.total ? Math.round(event.current / event.total * 100) : 0 })))
+  ipcMain.handle('launcher:check-pack', () => {
+    const settings = getSettings()
+    return checkPack(packUrl(), emitProgress, packTarget(settings))
+  })
+  ipcMain.handle('launcher:sync-pack', () => {
+    const settings = getSettings()
+    return syncPack(packUrl(), emitProgress, packTarget(settings))
+  })
   ipcMain.handle('launcher:set-mod-enabled', (_event, filePath: string, enabled: boolean) => setModEnabled(filePath, enabled))
+  ipcMain.handle('launcher:list-minecraft-versions', () => listMinecraftVersions())
+  ipcMain.handle('launcher:list-loader-versions', (_event, loader: LoaderKind, minecraftVersion: string) => listLoaderVersions(loader, minecraftVersion))
   ipcMain.handle('launcher:launch', async () => {
     const settings = getSettings()
     if (isPackConfigured(settings.manifestUrl)) {
-      await syncPack(settings.manifestUrl, (event) => globalThis.broadcastProgress?.({ ...event, percent: event.total ? Math.round(event.current / event.total * 100) : 0 }))
+      try {
+        await syncPack(settings.manifestUrl, emitProgress, packTarget(settings))
+      } catch (error) {
+        // The server pack belongs to one Minecraft version and loader. When
+        // another build is selected, launch it without the server mods.
+        if (!(error instanceof PackCompatibilityError)) throw error
+        globalThis.broadcastLog?.({ type: 'info', text: `Сборка сервера пропущена: ${error.message}`, time: new Date().toISOString() })
+      }
     }
     await launchGame(settings)
     if (settings.closeOnLaunch) mainWindow?.hide()
     promptPendingUpdateIfAny()
   })
   ipcMain.handle('launcher:open-folder', async () => {
-    const modsDir = path.join(installDir(), 'mods')
+    const modsDir = path.join(gameDir(), 'mods')
     fs.mkdirSync(modsDir, { recursive: true })
     const error = await shell.openPath(modsDir)
     if (error) throw new Error(error)

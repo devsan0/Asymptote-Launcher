@@ -1,5 +1,7 @@
 export type AccountKind = 'offline'
 
+export type LoaderKind = 'vanilla' | 'neoforge' | 'forge' | 'fabric'
+
 export interface Account {
   kind: AccountKind
   name: string
@@ -10,11 +12,18 @@ export interface LauncherSettings {
   serverName: string
   serverAddress: string
   manifestUrl: string
-  minecraftVersion: '1.21.1'
-  neoForgeVersion: string
+  minecraftVersion: string
+  loader: LoaderKind
+  loaderVersion: string
   memoryGb: number
   autoConnect: boolean
   closeOnLaunch: boolean
+}
+
+export interface MinecraftVersionInfo {
+  id: string
+  type: 'release' | 'snapshot' | 'old_beta' | 'old_alpha' | string
+  releaseTime: string
 }
 
 export interface ManagedFile {
@@ -35,8 +44,10 @@ export interface PackManifest {
   schemaVersion: 1
   packName: string
   packVersion: string
-  minecraftVersion: '1.21.1'
-  neoForgeVersion: string
+  minecraftVersion: string
+  loader: LoaderKind
+  loaderVersion?: string
+  neoForgeVersion?: string
   changelog?: string
   files: ManagedFile[]
 }
@@ -45,6 +56,8 @@ export interface SyncReport {
   status: 'current' | 'updates' | 'synced'
   packName: string
   packVersion: string
+  minecraftVersion: string
+  loader: LoaderKind
   totalFiles: number
   changedFiles: number
   removedFiles: number
@@ -92,6 +105,8 @@ export interface LauncherApi {
   openInstallFolder(): Promise<void>
   setModEnabled(path: string, enabled: boolean): Promise<void>
   openExternal(url: string): Promise<void>
+  listMinecraftVersions(): Promise<MinecraftVersionInfo[]>
+  listLoaderVersions(loader: LoaderKind, minecraftVersion: string): Promise<string[]>
   onProgress(callback: (event: ProgressEvent) => void): () => void
   onLog(callback: (event: GameLogEvent) => void): () => void
   onGameState(callback: (running: boolean) => void): () => void

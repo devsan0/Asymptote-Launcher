@@ -3,7 +3,8 @@
   "packName": "Asymptote",
   "packVersion": "1.0.0",
   "minecraftVersion": "1.21.1",
-  "neoForgeVersion": "21.1.216",
+  "loader": "neoforge",
+  "loaderVersion": "21.1.216",
   "changelog": "Первый выпуск. Добавьте моды в mods/ и обновите манифест.",
   "files": []
 }

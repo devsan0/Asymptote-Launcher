@@ -40,7 +40,7 @@ function scan(directory) {
 }
 roots.forEach((directory) => scan(path.join(root, directory)))
 files.sort((a, b) => a.path.localeCompare(b.path))
-const manifest = { schemaVersion: 1, packName, packVersion, minecraftVersion: '1.21.1', neoForgeVersion, changelog: '', files }
+const manifest = { schemaVersion: 1, packName, packVersion, minecraftVersion: '1.21.1', loader: 'neoforge', loaderVersion: neoForgeVersion, changelog: '', files }
 const output = path.join(root, 'manifest.json')
 fs.writeFileSync(output, JSON.stringify(manifest, null, 2) + '\n')
 console.log(`Создан ${output}: ${files.length} файлов, ${(files.reduce((sum, file) => sum + file.size, 0) / 1024 / 1024).toFixed(1)} МБ`)

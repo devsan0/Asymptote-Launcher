@@ -17,5 +17,6 @@ describe('manifest security', () => {
     const file = { path: 'mods/a.jar', url: 'http://example.com/a.jar', sha256: 'bad', size: 1 }
     expect(() => parseManifest({ ...base, files: [file] })).toThrow()
   })
-  it('rejects another Minecraft version', () => expect(() => parseManifest({ ...base, minecraftVersion: '1.20.1', files: [] })).toThrow())
+  it('accepts another Minecraft release version', () => expect(parseManifest({ ...base, minecraftVersion: '1.20.1', files: [] }).minecraftVersion).toBe('1.20.1'))
+  it('rejects a malformed Minecraft version', () => expect(() => parseManifest({ ...base, minecraftVersion: '../evil', files: [] })).toThrow())
 })

@@ -4,17 +4,21 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import type { Account, LauncherSettings } from '../../src/types/launcher'
 import { clampMemory } from './memory'
+import { isLoaderKind, isLoaderVersion, isMinecraftVersion } from './versions'
 
 const defaultSettings: LauncherSettings = {
   serverName: 'Asymptote',
   serverAddress: '',
   manifestUrl: 'https://raw.githubusercontent.com/devsan0/List-modpack-MCLauncher-1.21.1/main/manifest.json',
   minecraftVersion: '1.21.1',
-  neoForgeVersion: '21.1.268',
+  loader: 'neoforge',
+  loaderVersion: '21.1.268',
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
 }
+
+type SavedSettings = LauncherSettings & { neoForgeVersion?: string }
 
 export function isPackConfigured(url: string) {
   const value = String(url || '').trim()
@@ -27,33 +31,57 @@ export function dataDir() {
   return dir
 }
 
+/** Shared Minecraft root: libraries, assets, versions and installers. */
 export function installDir() {
   const dir = path.join(app.getPath('userData'), 'minecraft')
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
 
-function readJson<T>(file: string, fallback: T): T {
+/**
+ * Game directory (saves, configs, mods) for the selected build.
+ * The original NeoForge 1.21.1 setup keeps using the legacy folder, while
+ * every other Minecraft version / loader gets its own isolated folder so
+ * incompatible mods do not break a freshly selected version.
+ */
+export function gameDir(settings: LauncherSettings = getSettings()) {
+  if (settings.minecraftVersion === '1.21.1' && settings.loader === 'neoforge') return installDir()
+  const safe = `${settings.minecraftVersion}-${settings.loader}`.replace(/[^A-Za-z0-9._-]+/g, '_')
+  const dir = path.join(app.getPath('userData'), 'instances', safe)
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+function readSavedSettings(): Partial<SavedSettings> {
   try {
-    // Some editors write UTF-8 with a BOM; JSON.parse rejects it.
-    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
-    return { ...fallback, ...JSON.parse(raw) }
+    return JSON.parse(fs.readFileSync(path.join(dataDir(), 'settings.json'), 'utf8').replace(/^\uFEFF/, '')) as Partial<SavedSettings>
   } catch {
-    return fallback
+    return {}
   }
 }
 
 export function getSettings(): LauncherSettings {
-  const value = readJson<LauncherSettings>(path.join(dataDir(), 'settings.json'), defaultSettings)
+  const raw = readSavedSettings()
+  const value: SavedSettings = { ...defaultSettings, ...raw }
   const savedManifest = String(value.manifestUrl || '').trim()
+  const loader = isLoaderKind(value.loader) ? value.loader : 'neoforge'
+  const minecraftVersion = isMinecraftVersion(value.minecraftVersion) ? value.minecraftVersion : defaultSettings.minecraftVersion
+  // Older builds stored only neoForgeVersion; migrate it into loaderVersion.
+  // An explicitly saved empty loaderVersion means "latest available".
+  const hasLoaderVersion = Object.prototype.hasOwnProperty.call(raw, 'loaderVersion')
+  const legacyLoaderVersion = typeof value.neoForgeVersion === 'string' ? value.neoForgeVersion.trim() : ''
+  let loaderVersion = typeof value.loaderVersion === 'string' ? value.loaderVersion.trim() : ''
+  if (!hasLoaderVersion && loader === 'neoforge') loaderVersion = legacyLoaderVersion || defaultSettings.loaderVersion
+  if (loader === 'vanilla' || (loaderVersion && !isLoaderVersion(loaderVersion))) loaderVersion = ''
   return {
     serverName: value.serverName || defaultSettings.serverName,
     serverAddress: value.serverAddress || '',
     // Older builds shipped an OWNER/REPO placeholder. Replace it with the
     // real public pack so a fresh install works without opening settings.
     manifestUrl: !savedManifest || /OWNER\/REPO/i.test(savedManifest) ? defaultSettings.manifestUrl : savedManifest,
-    minecraftVersion: '1.21.1',
-    neoForgeVersion: value.neoForgeVersion || defaultSettings.neoForgeVersion,
+    minecraftVersion,
+    loader,
+    loaderVersion,
     memoryGb: clampMemory(value.memoryGb),
     autoConnect: value.autoConnect === true,
     closeOnLaunch: value.closeOnLaunch === true,
@@ -62,18 +90,24 @@ export function getSettings(): LauncherSettings {
 
 export function saveSettings(input: LauncherSettings): LauncherSettings {
   const current = getSettings()
+  const loader = isLoaderKind(input.loader) ? input.loader : 'neoforge'
+  const minecraftVersion = String(input.minecraftVersion || '').trim()
+  if (!isMinecraftVersion(minecraftVersion)) throw new Error('Укажите версию Minecraft, например 1.21.1.')
+  let loaderVersion = String(input.loaderVersion || '').trim()
+  if (loader === 'vanilla') loaderVersion = ''
+  if (loaderVersion && !isLoaderVersion(loaderVersion)) throw new Error('Некорректная версия ядра.')
   const next: LauncherSettings = {
     ...current,
     ...input,
-    minecraftVersion: '1.21.1',
+    minecraftVersion,
+    loader,
+    loaderVersion,
     serverName: String(input.serverName).trim().slice(0, 60) || 'Asymptote',
     serverAddress: String(input.serverAddress).trim().slice(0, 255),
     manifestUrl: String(input.manifestUrl).trim(),
-    neoForgeVersion: String(input.neoForgeVersion).trim(),
     memoryGb: clampMemory(input.memoryGb),
   }
   if (!next.manifestUrl.startsWith('https://')) throw new Error('Ссылка на manifest.json должна использовать HTTPS.')
-  if (!/^\d+\.\d+\.\d+$/.test(next.neoForgeVersion)) throw new Error('Укажите NeoForge в формате 21.1.xxx.')
   fs.writeFileSync(path.join(dataDir(), 'settings.json'), JSON.stringify(next, null, 2), { mode: 0o600 })
   return next
 }

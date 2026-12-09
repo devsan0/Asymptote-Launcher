@@ -3,12 +3,31 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
-import { dataDir, installDir } from './store'
+import { dataDir, gameDir } from './store'
 import { parseManifest, validateManagedPath } from './validation'
-import type { ManagedFile, PackEntry, PackManifest, ProgressEvent, SyncReport } from '../../src/types/launcher'
+import type { LoaderKind, ManagedFile, PackEntry, PackManifest, ProgressEvent, SyncReport } from '../../src/types/launcher'
 
 type Emit = (event: Omit<ProgressEvent, 'percent'> & { percent?: number }) => void
 interface ManagedState { files: Record<string, string> }
+
+export interface PackTarget {
+  minecraftVersion: string
+  loader: LoaderKind
+}
+
+export class PackCompatibilityError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PackCompatibilityError'
+  }
+}
+
+const LOADER_LABELS: Record<LoaderKind, string> = {
+  vanilla: 'Vanilla',
+  neoforge: 'NeoForge',
+  forge: 'Forge',
+  fabric: 'Fabric',
+}
 
 const DISABLED_SUFFIX = '.disabled'
 
@@ -16,7 +35,17 @@ function statePath() { return path.join(dataDir(), 'managed-files.json') }
 function readState(): ManagedState {
   try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')) as ManagedState } catch { return { files: {} } }
 }
-function localPath(relative: string) { return path.join(installDir(), ...validateManagedPath(relative).split('/')) }
+function localPath(relative: string) { return path.join(gameDir(), ...validateManagedPath(relative).split('/')) }
+
+function assertCompatible(manifest: PackManifest, target?: PackTarget) {
+  if (!target) return
+  if (manifest.minecraftVersion !== target.minecraftVersion) {
+    throw new PackCompatibilityError(`Сборка собрана для Minecraft ${manifest.minecraftVersion}, а выбрана ${target.minecraftVersion}.`)
+  }
+  if (manifest.loader !== target.loader) {
+    throw new PackCompatibilityError(`Сборка собрана для ${LOADER_LABELS[manifest.loader]}, а выбрано ${LOADER_LABELS[target.loader]}.`)
+  }
+}
 function disabledPath(relative: string) { return `${localPath(relative)}${DISABLED_SUFFIX}` }
 
 export function packEntries(manifest: PackManifest): PackEntry[] {
@@ -111,6 +140,8 @@ function report(manifest: PackManifest, changed: ManagedFile[], removedFiles: nu
     status,
     packName: manifest.packName,
     packVersion: manifest.packVersion,
+    minecraftVersion: manifest.minecraftVersion,
+    loader: manifest.loader,
     totalFiles: manifest.files.length,
     changedFiles: changed.length,
     removedFiles,
@@ -126,9 +157,10 @@ async function orphanedFiles(manifest: PackManifest) {
   return Object.keys(readState().files).filter((file) => !expected.has(file))
 }
 
-export async function checkPack(url: string, emit: Emit): Promise<SyncReport> {
+export async function checkPack(url: string, emit: Emit, target?: PackTarget): Promise<SyncReport> {
   emit({ phase: 'manifest', message: 'Проверяем манифест GitHub…', current: 0, total: 1 })
   const manifest = await fetchManifest(url)
+  assertCompatible(manifest, target)
   emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: 0, total: manifest.files.length })
   const changed: ManagedFile[] = []
   for (let index = 0; index < manifest.files.length; index += 1) {
@@ -176,8 +208,8 @@ async function mapLimit<T>(items: T[], limit: number, worker: (item: T) => Promi
   await Promise.all(workers)
 }
 
-export async function syncPack(url: string, emit: Emit): Promise<SyncReport> {
-  const initial = await checkPack(url, emit)
+export async function syncPack(url: string, emit: Emit, target?: PackTarget): Promise<SyncReport> {
+  const initial = await checkPack(url, emit, target)
   const manifest = await fetchManifest(url)
   const changed = manifest.files.filter((file) => initial.files.some((candidate) => candidate.path === file.path))
   let completedBytes = 0

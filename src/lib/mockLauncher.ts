@@ -1,14 +1,36 @@
-import type { Account, LauncherApi, LauncherSettings, PackEntry, ProgressEvent, SyncReport } from '../types/launcher'
+import type { Account, LauncherApi, LauncherSettings, LoaderKind, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from '../types/launcher'
 
 const defaults: LauncherSettings = {
   serverName: 'Asymptote',
   serverAddress: '',
   manifestUrl: 'https://raw.githubusercontent.com/devsan0/List-modpack-MCLauncher-1.21.1/main/manifest.json',
   minecraftVersion: '1.21.1',
-  neoForgeVersion: '21.1.268',
+  loader: 'neoforge',
+  loaderVersion: '21.1.268',
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
+}
+
+const minecraftVersions: MinecraftVersionInfo[] = [
+  '26.4', '26.3', '26.2', '1.21.4', '1.21.1', '1.21', '1.20.6', '1.20.4', '1.20.1',
+  '1.19.4', '1.18.2', '1.16.5', '1.12.2',
+].map((id) => ({ id, type: 'release', releaseTime: '2024-01-01T00:00:00+00:00' }))
+
+const loaderVersions: Record<LoaderKind, Record<string, string[]>> = {
+  vanilla: {},
+  neoforge: {
+    '1.21.4': ['21.4.132', '21.4.131'], '1.21.1': ['21.1.268', '21.1.216', '21.1.180'],
+    '1.20.6': ['20.6.119'], '1.20.4': ['20.4.237'], '1.20.1': ['47.2.0'],
+  },
+  forge: {
+    '1.21.4': ['54.0.16', '54.0.15'], '1.21.1': ['52.1.21', '52.1.20'], '1.20.1': ['47.2.0'],
+    '1.16.5': ['36.2.39'], '1.12.2': ['14.23.5.2860'],
+  },
+  fabric: {
+    '1.21.4': ['0.16.9', '0.16.8'], '1.21.1': ['0.16.9', '0.16.8'], '1.20.6': ['0.16.9'],
+    '1.20.1': ['0.16.9'], '1.19.4': ['0.16.9'], '1.18.2': ['0.16.9'], '1.16.5': ['0.16.9'],
+  },
 }
 
 const listeners = {
@@ -28,7 +50,8 @@ let mockMods: PackEntry[] = [
 ]
 
 const report = (status: SyncReport['status']): SyncReport => ({
-  status, packName: 'Серверная сборка', packVersion: synced ? '1.4.0' : '1.3.2', totalFiles: 184,
+  status, packName: 'Серверная сборка', packVersion: synced ? '1.4.0' : '1.3.2', minecraftVersion: '1.21.1', loader: 'neoforge',
+  totalFiles: 184,
   changedFiles: synced ? 0 : 4, removedFiles: synced ? 0 : 1, totalBytes: 842_000_000,
   changedBytes: synced ? 0 : 48_600_000,
   entries: mockMods.map((mod) => ({ ...mod })),
@@ -47,7 +70,7 @@ function progress(phase: ProgressEvent['phase'], message: string, percent: numbe
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const mockLauncher: LauncherApi = {
-  async getSnapshot() { return { settings, account, appVersion: '1.2.2', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
+  async getSnapshot() { return { settings, account, appVersion: '1.2.3', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
   async saveSettings(next) { settings = { ...next, memoryGb: Math.min(16, Math.max(2, next.memoryGb)) }; localStorage.setItem('mc-settings', JSON.stringify(settings)); return this.getSnapshot() },
   async loginOffline(name) {
     if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new Error('Ник: 3–16 символов, только латиница, цифры и _.')
@@ -64,7 +87,7 @@ export const mockLauncher: LauncherApi = {
   async launchGame() {
     if (!account) throw new Error('Сначала выберите профиль игрока.')
     await this.syncPack()
-    progress('install', 'Minecraft 1.21.1 + NeoForge готовы', 86); await wait(650)
+    progress('install', `Minecraft ${settings.minecraftVersion} + ${settings.loader} готовы`, 86); await wait(650)
     progress('game', 'Minecraft запущен', 100); running = true; listeners.state.forEach((listener) => listener(true))
     listeners.log.forEach((listener) => listener({ type: 'info', text: '[Предпросмотр] Игровой процесс запущен в демонстрационном режиме.', time: new Date().toISOString() }))
     setTimeout(() => { running = false; listeners.state.forEach((listener) => listener(false)) }, 12000)
@@ -75,6 +98,11 @@ export const mockLauncher: LauncherApi = {
     synced = false
   },
   async openExternal(url) { window.open(url, '_blank', 'noopener,noreferrer') },
+  async listMinecraftVersions() { return minecraftVersions },
+  async listLoaderVersions(loader, minecraftVersion) {
+    await wait(120)
+    return loaderVersions[loader]?.[minecraftVersion] || []
+  },
   onProgress(callback) { listeners.progress.add(callback); return () => listeners.progress.delete(callback) },
   onLog(callback) { listeners.log.add(callback); return () => listeners.log.delete(callback) },
   onGameState(callback) { listeners.state.add(callback); return () => listeners.state.delete(callback) },

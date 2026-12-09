@@ -79,4 +79,8 @@ describe('GitHub pack synchronization', () => {
     await syncPack('https://cdn.test/manifest.json', vi.fn())
     expect(fs.readFileSync(target).equals(content)).toBe(true)
   })
+  it('refuses a pack built for another Minecraft version or loader', async () => {
+    await expect(syncPack('https://cdn.test/manifest.json', vi.fn(), { minecraftVersion: '1.20.1', loader: 'neoforge' })).rejects.toThrow(/Minecraft 1\.21\.1/)
+    await expect(syncPack('https://cdn.test/manifest.json', vi.fn(), { minecraftVersion: '1.21.1', loader: 'fabric' })).rejects.toThrow(/NeoForge/)
+  })
 })
