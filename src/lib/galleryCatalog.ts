@@ -1,11 +1,16 @@
 import type { CustomGalleryImage } from '../types/launcher'
 
-export const DEFAULT_HERO_IMAGE = 'default'
+export const DEFAULT_HERO_IMAGE = 'gallery-01'
+export const DEFAULT_HERO_SHADE = 25
+export const DEFAULT_HERO_TRANSPARENCY = 0
+export const MIN_HERO_SHADE = 0
+export const MAX_HERO_SHADE = 100
+export const MIN_HERO_TRANSPARENCY = 0
+export const MAX_HERO_TRANSPARENCY = 100
 export const MAX_CUSTOM_GALLERY = 8
 export const MAX_CUSTOM_IMAGE_CHARS = 1_000_000
 
 export const BUILTIN_HERO_IMAGE_IDS = [
-  'default',
   'gallery-01',
   'gallery-02',
   'gallery-03',
@@ -47,6 +52,20 @@ export function normalizeHeroImage(value: unknown, customGallery: CustomGalleryI
   if (isBuiltinHeroImage(value)) return value
   if (typeof value === 'string' && customGallery.some((image) => image.id === value)) return value
   return DEFAULT_HERO_IMAGE
+}
+
+function normalizePercent(value: unknown, fallback: number, min: number, max: number): number {
+  const numeric = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
+  if (!Number.isFinite(numeric)) return fallback
+  return Math.min(max, Math.max(min, Math.round(numeric)))
+}
+
+export function normalizeHeroShade(value: unknown): number {
+  return normalizePercent(value, DEFAULT_HERO_SHADE, MIN_HERO_SHADE, MAX_HERO_SHADE)
+}
+
+export function normalizeHeroTransparency(value: unknown): number {
+  return normalizePercent(value, DEFAULT_HERO_TRANSPARENCY, MIN_HERO_TRANSPARENCY, MAX_HERO_TRANSPARENCY)
 }
 
 export function createCustomImageId(): string {

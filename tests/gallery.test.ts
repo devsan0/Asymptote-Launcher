@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCustomImageId, DEFAULT_HERO_IMAGE, MAX_CUSTOM_GALLERY, MAX_CUSTOM_IMAGE_CHARS, normalizeCustomGallery, normalizeHeroImage } from '../src/lib/galleryCatalog'
+import { createCustomImageId, DEFAULT_HERO_IMAGE, DEFAULT_HERO_SHADE, DEFAULT_HERO_TRANSPARENCY, MAX_CUSTOM_GALLERY, MAX_CUSTOM_IMAGE_CHARS, normalizeCustomGallery, normalizeHeroImage, normalizeHeroShade, normalizeHeroTransparency } from '../src/lib/galleryCatalog'
 
 const image = (id: string, dataUrl = 'data:image/jpeg;base64,AAAA') => ({ id, name: `Фон ${id}`, dataUrl })
 
@@ -37,6 +37,31 @@ describe('gallery settings', () => {
     expect(normalizeHeroImage('custom-existing-0001', custom)).toBe('custom-existing-0001')
     expect(normalizeHeroImage('custom-missing-0001', custom)).toBe(DEFAULT_HERO_IMAGE)
     expect(normalizeHeroImage(undefined, custom)).toBe(DEFAULT_HERO_IMAGE)
+    expect(normalizeHeroImage('default', custom)).toBe(DEFAULT_HERO_IMAGE)
+    expect(DEFAULT_HERO_IMAGE).toBe('gallery-01')
+  })
+
+  it('clamps the hero shade to a whole percentage', () => {
+    expect(normalizeHeroShade(0)).toBe(0)
+    expect(normalizeHeroShade(42.6)).toBe(43)
+    expect(normalizeHeroShade(100)).toBe(100)
+    expect(normalizeHeroShade(180)).toBe(100)
+    expect(normalizeHeroShade(-25)).toBe(0)
+    expect(normalizeHeroShade('35')).toBe(35)
+    expect(normalizeHeroShade('')).toBe(DEFAULT_HERO_SHADE)
+    expect(normalizeHeroShade(undefined)).toBe(DEFAULT_HERO_SHADE)
+    expect(normalizeHeroShade(Number.NaN)).toBe(DEFAULT_HERO_SHADE)
+  })
+
+  it('clamps hero transparency to a whole percentage', () => {
+    expect(normalizeHeroTransparency(0)).toBe(0)
+    expect(normalizeHeroTransparency(54.4)).toBe(54)
+    expect(normalizeHeroTransparency(100)).toBe(100)
+    expect(normalizeHeroTransparency(140)).toBe(100)
+    expect(normalizeHeroTransparency(-10)).toBe(0)
+    expect(normalizeHeroTransparency('20')).toBe(20)
+    expect(normalizeHeroTransparency(undefined)).toBe(DEFAULT_HERO_TRANSPARENCY)
+    expect(normalizeHeroTransparency('abc')).toBe(DEFAULT_HERO_TRANSPARENCY)
   })
 
   it('creates unique custom image ids', () => {

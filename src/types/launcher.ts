@@ -2,7 +2,9 @@ export type AccountKind = 'offline'
 
 export type LoaderKind = 'vanilla' | 'neoforge' | 'forge' | 'fabric'
 
-export type LauncherTheme = 'brass' | 'emerald' | 'sapphire' | 'crimson'
+export type BuiltinTheme = 'brass' | 'emerald' | 'sapphire' | 'crimson'
+export type CustomThemeId = `custom-${string}`
+export type LauncherTheme = BuiltinTheme | CustomThemeId
 
 export interface Account {
   kind: AccountKind
@@ -16,6 +18,15 @@ export interface CustomGalleryImage {
   dataUrl: string
 }
 
+export interface CustomTheme {
+  id: CustomThemeId
+  name: string
+  background: string
+  accent: string
+  accentDeep: string
+  text: string
+}
+
 export interface LauncherSettings {
   serverName: string
   serverAddress: string
@@ -27,9 +38,12 @@ export interface LauncherSettings {
   autoConnect: boolean
   closeOnLaunch: boolean
   theme: LauncherTheme
+  customThemes: CustomTheme[]
   showHeroArt: boolean
   uiAnimations: boolean
   heroImage: string
+  heroShade: number
+  heroTransparency: number
   customGallery: CustomGalleryImage[]
 }
 

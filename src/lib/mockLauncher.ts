@@ -1,5 +1,6 @@
 import type { Account, LauncherApi, LauncherSettings, LoaderKind, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from '../types/launcher'
-import { DEFAULT_HERO_IMAGE, normalizeCustomGallery, normalizeHeroImage } from './galleryCatalog'
+import { DEFAULT_HERO_IMAGE, DEFAULT_HERO_SHADE, DEFAULT_HERO_TRANSPARENCY, normalizeCustomGallery, normalizeHeroImage, normalizeHeroShade, normalizeHeroTransparency } from './galleryCatalog'
+import { DEFAULT_THEME, normalizeCustomThemes, normalizeTheme } from './themeCatalog'
 
 const defaults: LauncherSettings = {
   serverName: 'Asymptote',
@@ -11,24 +12,29 @@ const defaults: LauncherSettings = {
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
-  theme: 'brass',
+  theme: DEFAULT_THEME,
+  customThemes: [],
   showHeroArt: true,
   uiAnimations: true,
   heroImage: DEFAULT_HERO_IMAGE,
+  heroShade: DEFAULT_HERO_SHADE,
+  heroTransparency: DEFAULT_HERO_TRANSPARENCY,
   customGallery: [],
 }
 
-const launcherThemes = ['brass', 'emerald', 'sapphire', 'crimson']
-
 function normalizeSettings(value: Partial<LauncherSettings>): LauncherSettings {
   const customGallery = normalizeCustomGallery(value.customGallery)
+  const customThemes = normalizeCustomThemes(value.customThemes)
   return {
     ...defaults,
     ...value,
-    theme: launcherThemes.includes(value.theme as string) ? value.theme as LauncherSettings['theme'] : defaults.theme,
+    theme: normalizeTheme(value.theme, customThemes),
+    customThemes,
     showHeroArt: value.showHeroArt !== false,
     uiAnimations: value.uiAnimations !== false,
     heroImage: normalizeHeroImage(value.heroImage, customGallery),
+    heroShade: normalizeHeroShade(value.heroShade),
+    heroTransparency: normalizeHeroTransparency(value.heroTransparency),
     customGallery,
   }
 }
@@ -91,7 +97,7 @@ function progress(phase: ProgressEvent['phase'], message: string, percent: numbe
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const mockLauncher: LauncherApi = {
-  async getSnapshot() { return { settings, account, appVersion: '1.2.4', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
+  async getSnapshot() { return { settings, account, appVersion: '1.2.5', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
   async saveSettings(next) {
     const saved = normalizeSettings({ ...next, memoryGb: Math.min(16, Math.max(2, next.memoryGb)) })
     try { localStorage.setItem('mc-settings', JSON.stringify(saved)) } catch { throw new Error('Не удалось сохранить настройки: в хранилище браузера не хватает места для картинок галереи.') }

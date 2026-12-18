@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, ArrowRight, Box, Check, ImagePlus, Palette, RefreshCw, Rocket, Server, Trash2, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { AlertCircle, ArrowLeft, ArrowRight, Box, Check, ImagePlus, Palette, Plus, RefreshCw, Rocket, Server, Trash2, type LucideIcon } from 'lucide-react'
 import VersionSelect, { type VersionOption } from './VersionSelect'
 import { LOADER_LABELS } from '../lib/loaderLabels'
 import { galleryImages, heroImageName, prepareGalleryImage } from '../lib/gallery'
 import { createCustomImageId, DEFAULT_HERO_IMAGE, MAX_CUSTOM_GALLERY } from '../lib/galleryCatalog'
-import type { CustomGalleryImage, LauncherSettings, LauncherTheme, LoaderKind } from '../types/launcher'
+import { BUILTIN_THEMES, buildThemeVars, createCustomTheme, DEFAULT_THEME, MAX_CUSTOM_THEMES, MAX_THEME_NAME, themeLabel, themePalette } from '../lib/themeCatalog'
+import type { CustomGalleryImage, CustomTheme, CustomThemeId, LauncherSettings, LauncherTheme, LoaderKind } from '../types/launcher'
 
 export type SettingsSection = 'server' | 'game' | 'launch' | 'customize'
 
@@ -40,20 +41,6 @@ const loaderOptions: VersionOption[] = [
   { value: 'vanilla', label: 'Vanilla', hint: 'Чистый Minecraft без модов' },
 ]
 
-const THEMES: { id: LauncherTheme; label: string; colors: [string, string, string, string] }[] = [
-  { id: 'brass', label: 'Бронза', colors: ['#0A3323', '#EFBB55', '#79380B', '#FEE39F'] },
-  { id: 'emerald', label: 'Изумруд', colors: ['#06231B', '#4FD88A', '#145C3A', '#D8FFE5'] },
-  { id: 'sapphire', label: 'Лазурит', colors: ['#0A2238', '#64B5F6', '#1B4F86', '#DCEFFF'] },
-  { id: 'crimson', label: 'Багрец', colors: ['#2A1318', '#F08A6A', '#8C2F2A', '#FFE0D6'] },
-]
-
-const THEME_LABELS: Record<LauncherTheme, string> = {
-  brass: 'Бронза',
-  emerald: 'Изумруд',
-  sapphire: 'Лазурит',
-  crimson: 'Багрец',
-}
-
 function hostOf(url: string) {
   try {
     return new URL(url).host
@@ -75,11 +62,66 @@ function sectionSummary(id: SettingsSection, draft: LauncherSettings): string[] 
       return [`${draft.memoryGb} ГБ оперативной памяти`, draft.autoConnect ? 'Автовход на сервер' : 'Автовход выключен']
     case 'customize':
       return [
-        `Тема · ${THEME_LABELS[draft.theme]}`,
+        `Тема · ${themeLabel(draft.theme, draft.customThemes)}`,
         `Фон · ${draft.showHeroArt ? heroImageName(draft) : 'выключен'}`,
         `Анимации ${draft.uiAnimations ? 'вкл' : 'выкл'}`,
       ]
   }
+}
+
+interface ThemeColorFieldProps {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}
+
+function ThemeColorField({ label, value, onChange }: ThemeColorFieldProps) {
+  const [text, setText] = useState(value)
+
+  useEffect(() => {
+    setText(value)
+  }, [value])
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim()
+    const candidate = (trimmed.startsWith('#') ? trimmed : `#${trimmed}`).toUpperCase()
+    if (/^#[0-9A-F]{6}$/.test(candidate)) {
+      setText(candidate)
+      if (candidate !== value) onChange(candidate)
+    } else {
+      setText(value)
+    }
+  }
+
+  const pick = (next: string) => {
+    const upper = next.toUpperCase()
+    setText(upper)
+    onChange(upper)
+  }
+
+  return <div className="theme-color-field">
+    <span className="theme-color-label">{label}</span>
+    <span className="theme-color-input">
+      <input type="color" value={value} onChange={(e) => pick(e.target.value)} aria-label={`${label}: выбрать цвет`} />
+      <input
+        type="text"
+        className="theme-hex"
+        value={text}
+        maxLength={7}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit(e.currentTarget.value)
+          }
+        }}
+        aria-label={`${label}: HEX-код`}
+      />
+    </span>
+  </div>
 }
 
 export default function SettingsPage({
@@ -98,10 +140,41 @@ export default function SettingsPage({
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const images = useMemo(() => galleryImages(draft.customGallery), [draft.customGallery])
+  const heroPreview = images.find((image) => image.id === draft.heroImage)?.src || images[0].src
+  const activeCustomTheme = draft.customThemes.find((theme) => theme.id === draft.theme)
+  const customThemeLimitReached = draft.customThemes.length >= MAX_CUSTOM_THEMES
+  const themePreviewVars = activeCustomTheme ? buildThemeVars(activeCustomTheme) as unknown as CSSProperties : undefined
 
   const loaderLabel = LOADER_LABELS[draft.loader]
   const current = section ? SECTIONS.find((item) => item.id === section) || null : null
   const currentIndex = section ? SECTIONS.findIndex((item) => item.id === section) : -1
+
+  const pickTheme = (id: LauncherTheme) => {
+    onChange((currentDraft) => ({ ...currentDraft, theme: id }))
+  }
+
+  const addCustomTheme = () => {
+    onChange((currentDraft) => {
+      if (currentDraft.customThemes.length >= MAX_CUSTOM_THEMES) return currentDraft
+      const created = createCustomTheme(themePalette(currentDraft.theme, currentDraft.customThemes), currentDraft.customThemes)
+      return { ...currentDraft, customThemes: [...currentDraft.customThemes, created], theme: created.id }
+    })
+  }
+
+  const updateCustomTheme = (id: CustomThemeId, patch: Partial<Omit<CustomTheme, 'id'>>) => {
+    onChange((currentDraft) => ({
+      ...currentDraft,
+      customThemes: currentDraft.customThemes.map((theme) => theme.id === id ? { ...theme, ...patch } : theme),
+    }))
+  }
+
+  const removeCustomTheme = (id: CustomThemeId) => {
+    onChange((currentDraft) => ({
+      ...currentDraft,
+      customThemes: currentDraft.customThemes.filter((theme) => theme.id !== id),
+      theme: currentDraft.theme === id ? DEFAULT_THEME : currentDraft.theme,
+    }))
+  }
 
   const pickHeroImage = (id: string) => {
     onChange((currentDraft) => ({ ...currentDraft, heroImage: id, showHeroArt: true }))
@@ -217,20 +290,102 @@ export default function SettingsPage({
       {section === 'customize' && <>
         <div className="theme-field">
           <span className="field-label">Тема оформления</span>
-          <div className="theme-picker" role="radiogroup" aria-label="Тема оформления">
-            {THEMES.map((theme) => <button
-              key={theme.id}
+          <div className="theme-picker" role="group" aria-label="Тема оформления">
+            {BUILTIN_THEMES.map((theme) => {
+              const selected = draft.theme === theme.id
+              const colors = [theme.palette.background, theme.palette.accent, theme.palette.accentDeep, theme.palette.text]
+              return <button
+                key={theme.id}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? 'theme-option selected' : 'theme-option'}
+                onClick={() => pickTheme(theme.id)}
+              >
+                <span className="theme-swatch" aria-hidden="true">{colors.map((color, index) => <i key={index} style={{ background: color }} />)}</span>
+                <span className="theme-option-label"><strong>{theme.label}</strong>{selected && <Check size={15} />}</span>
+              </button>
+            })}
+            {draft.customThemes.map((theme) => {
+              const selected = draft.theme === theme.id
+              const colors = [theme.background, theme.accent, theme.accentDeep, theme.text]
+              return <button
+                key={theme.id}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? 'theme-option selected' : 'theme-option'}
+                onClick={() => pickTheme(theme.id)}
+              >
+                <span className="theme-swatch" aria-hidden="true">{colors.map((color, index) => <i key={index} style={{ background: color }} />)}</span>
+                <span className="theme-option-label">
+                  <strong>{theme.name.trim() || 'Своя тема'}</strong>
+                  <span className="theme-option-tail"><span className="theme-badge">Своя</span>{selected && <Check size={15} />}</span>
+                </span>
+              </button>
+            })}
+            <button
               type="button"
-              role="radio"
-              aria-checked={draft.theme === theme.id}
-              className={draft.theme === theme.id ? 'theme-option selected' : 'theme-option'}
-              onClick={() => onChange({ ...draft, theme: theme.id })}
+              className="theme-option theme-create"
+              onClick={addCustomTheme}
+              disabled={customThemeLimitReached}
+              aria-label="Создать свою тему"
+              title={customThemeLimitReached ? `Достигнут лимит: ${MAX_CUSTOM_THEMES} своих тем` : 'Создать свою тему'}
             >
-              <span className="theme-swatch" aria-hidden="true">{theme.colors.map((color) => <i key={color} style={{ background: color }} />)}</span>
-              <span className="theme-option-label"><strong>{theme.label}</strong>{draft.theme === theme.id && <Check size={15} />}</span>
-            </button>)}
+              <span className="theme-create-art" aria-hidden="true"><Plus size={22} /></span>
+              <span className="theme-option-label"><strong>Создать тему</strong></span>
+            </button>
           </div>
+          {customThemeLimitReached && <p className="theme-limit">Достигнут лимит своих тем: {MAX_CUSTOM_THEMES}.</p>}
         </div>
+
+        {activeCustomTheme && <div className="theme-builder">
+          <div className="theme-builder-head">
+            <div className="theme-builder-copy">
+              <span className="field-label">Настройка своей темы</span>
+              <small className="theme-builder-note">Меняйте цвета — превью и лаунчер обновятся автоматически.</small>
+            </div>
+            <button type="button" className="theme-delete" onClick={() => removeCustomTheme(activeCustomTheme.id)}>
+              <Trash2 size={14} />Удалить тему
+            </button>
+          </div>
+          <div className="theme-builder-grid">
+            <div className="theme-builder-controls">
+              <label className="theme-name-field">
+                Название темы
+                <input
+                  value={activeCustomTheme.name}
+                  maxLength={MAX_THEME_NAME}
+                  placeholder="Моя тема"
+                  onChange={(e) => updateCustomTheme(activeCustomTheme.id, { name: e.target.value })}
+                />
+              </label>
+              <div className="theme-color-grid">
+                <ThemeColorField label="Фон" value={activeCustomTheme.background} onChange={(value) => updateCustomTheme(activeCustomTheme.id, { background: value })} />
+                <ThemeColorField label="Акцент" value={activeCustomTheme.accent} onChange={(value) => updateCustomTheme(activeCustomTheme.id, { accent: value })} />
+                <ThemeColorField label="Тёмный акцент" value={activeCustomTheme.accentDeep} onChange={(value) => updateCustomTheme(activeCustomTheme.id, { accentDeep: value })} />
+                <ThemeColorField label="Текст" value={activeCustomTheme.text} onChange={(value) => updateCustomTheme(activeCustomTheme.id, { text: value })} />
+              </div>
+            </div>
+            <div className="theme-preview" style={themePreviewVars} role="img" aria-label="Предпросмотр темы">
+              <div className="theme-preview-window" aria-hidden="true">
+                <div className="theme-preview-side">
+                  <span className="theme-preview-brand"><Palette size={12} />ASYMPTOTE</span>
+                  <span className="theme-preview-nav active">Играть</span>
+                  <span className="theme-preview-nav">Сборка</span>
+                  <span className="theme-preview-nav">Настройки</span>
+                </div>
+                <div className="theme-preview-main">
+                  <div className="theme-preview-top"><span>СЕРВЕР</span><strong>{draft.serverName.trim() || 'Asymptote'}</strong></div>
+                  <div className="theme-preview-body">
+                    <span className="theme-preview-eyebrow">ДОБРО ПОЖАЛОВАТЬ</span>
+                    <strong className="theme-preview-title">Asymptote</strong>
+                    <span className="theme-preview-desc">Так будет выглядеть лаунчер в вашей теме.</span>
+                    <span className="theme-preview-actions"><span className="theme-preview-play">ИГРАТЬ</span><span className="theme-preview-secondary">Обновления</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>}
 
         <div className="gallery-field">
           <div className="gallery-head">
@@ -260,6 +415,24 @@ export default function SettingsPage({
                 </div>
               </div>
             })}
+          </div>
+        </div>
+
+        <div className="hero-shade-field">
+          <div className="hero-shade-preview">
+            <span className="hero-preview-bg" style={{ backgroundImage: `url("${heroPreview}")`, opacity: 1 - draft.heroTransparency / 100 }} />
+            <span className="hero-shade" />
+            <span className="hero-dim" style={{ opacity: draft.heroShade / 100 }} />
+            <div className="hero-preview-controls">
+              <label className="hero-slider-row">
+                <span className="hero-slider-head"><span>Затенение</span><strong>{draft.heroShade}%</strong></span>
+                <input type="range" min="0" max="100" step="1" value={draft.heroShade} onChange={(e) => onChange({ ...draft, heroShade: Number(e.target.value) })} />
+              </label>
+              <label className="hero-slider-row">
+                <span className="hero-slider-head"><span>Прозрачность</span><strong>{draft.heroTransparency}%</strong></span>
+                <input type="range" min="0" max="100" step="1" value={draft.heroTransparency} onChange={(e) => onChange({ ...draft, heroTransparency: Number(e.target.value) })} />
+              </label>
+            </div>
           </div>
         </div>
 

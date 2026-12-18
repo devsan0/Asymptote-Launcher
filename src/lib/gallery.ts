@@ -1,6 +1,5 @@
 import type { CustomGalleryImage, LauncherSettings } from '../types/launcher'
-import { DEFAULT_HERO_IMAGE, MAX_CUSTOM_IMAGE_CHARS } from './galleryCatalog'
-import landscape from '../assets/asymptote-aeronautics.png'
+import { MAX_CUSTOM_IMAGE_CHARS } from './galleryCatalog'
 import gallery01 from '../assets/gallery/gallery-01.jpg'
 import gallery02 from '../assets/gallery/gallery-02.jpg'
 import gallery03 from '../assets/gallery/gallery-03.jpg'
@@ -20,7 +19,6 @@ export interface GalleryImage {
 }
 
 export const BUILTIN_GALLERY: GalleryImage[] = [
-  { id: 'default', name: 'Аэронавтика', src: landscape },
   { id: 'gallery-01', name: 'Закат над долиной', src: gallery01 },
   { id: 'gallery-02', name: 'Сумерки над бездной', src: gallery02 },
   { id: 'gallery-03', name: 'Лиловые сумерки', src: gallery03 },
@@ -43,7 +41,6 @@ export function galleryImages(custom: CustomGalleryImage[]): GalleryImage[] {
 }
 
 export function resolveHeroImage(settings: HeroSettings): string {
-  if (settings.heroImage === DEFAULT_HERO_IMAGE) return BUILTIN_GALLERY[0].src
   const builtin = BUILTIN_GALLERY.find((image) => image.id === settings.heroImage)
   if (builtin) return builtin.src
   return settings.customGallery.find((image) => image.id === settings.heroImage)?.dataUrl || BUILTIN_GALLERY[0].src

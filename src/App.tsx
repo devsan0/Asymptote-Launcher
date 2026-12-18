@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Box, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
 import Modal from './components/Modal'
 import SettingsPage, { type SettingsSaveStatus, type SettingsSection } from './components/SettingsPage'
 import type { VersionOption } from './components/VersionSelect'
 import { LOADER_LABELS } from './lib/loaderLabels'
 import { resolveHeroImage } from './lib/gallery'
+import { buildThemeVars, findCustomTheme, isBuiltinTheme } from './lib/themeCatalog'
 import { mockLauncher } from './lib/mockLauncher'
 import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
 
@@ -37,9 +38,21 @@ function sameSettings(a: LauncherSettings, b: LauncherSettings) {
     && a.autoConnect === b.autoConnect
     && a.closeOnLaunch === b.closeOnLaunch
     && a.theme === b.theme
+    && a.customThemes.length === b.customThemes.length
+    && a.customThemes.every((theme, index) => {
+      const other = b.customThemes[index]
+      return theme === other || (theme.id === other.id
+        && theme.name === other.name
+        && theme.background === other.background
+        && theme.accent === other.accent
+        && theme.accentDeep === other.accentDeep
+        && theme.text === other.text)
+    })
     && a.showHeroArt === b.showHeroArt
     && a.uiAnimations === b.uiAnimations
     && a.heroImage === b.heroImage
+    && a.heroShade === b.heroShade
+    && a.heroTransparency === b.heroTransparency
     && a.customGallery.length === b.customGallery.length
     && a.customGallery.every((image, index) => {
       const other = b.customGallery[index]
@@ -228,7 +241,9 @@ export default function App() {
     { value: '', label: 'Последняя стабильная (авто)', hint: loaderVersions[0] ? `Сейчас: ${loaderVersions[0]}` : undefined },
     ...loaderVersions.map((version, index) => ({ value: version, label: version, hint: index === 0 ? 'последняя' : undefined })),
   ]
-  return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={settings.theme}>
+  const activeCustomTheme = findCustomTheme(settings.theme, settings.customThemes)
+  const themeStyle = activeCustomTheme ? buildThemeVars(activeCustomTheme) as unknown as CSSProperties : undefined
+  return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={isBuiltinTheme(settings.theme) ? settings.theme : undefined} style={themeStyle}>
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('play')} aria-label="На главную">
         <span className="brand-mark"><Cog size={29} strokeWidth={1.6} /></span>
@@ -256,8 +271,10 @@ export default function App() {
 
       <div className="page-scroll">
         {page === 'play' && <section className="play-page">
-          <div className={settings.showHeroArt ? 'hero' : 'hero hero-plain'} style={settings.showHeroArt ? { backgroundImage: `url("${resolveHeroImage(settings)}")` } : undefined}>
+          <div className={settings.showHeroArt ? 'hero' : 'hero hero-plain'}>
+            {settings.showHeroArt && <div className="hero-bg" style={{ backgroundImage: `url("${resolveHeroImage(settings)}")`, opacity: 1 - settings.heroTransparency / 100 }} />}
             <div className="hero-shade" />
+            <div className="hero-dim" style={{ opacity: settings.heroShade / 100 }} />
             <div className="hero-mechanics" aria-hidden="true"><Cog size={82} strokeWidth={0.8} /><Cog size={42} strokeWidth={0.9} /></div>
             <div className="hero-actions">
               <button className="play-button" onClick={play} disabled={busy !== null || snapshot.gameRunning}>
