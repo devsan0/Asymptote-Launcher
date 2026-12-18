@@ -200,7 +200,7 @@ export async function detectJava(requirement: JavaRequirement): Promise<string |
 async function fetchJson<T>(url: string, timeout = 30_000): Promise<T> {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(timeout),
-    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
+    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.4' },
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`)
   return await response.json() as T
@@ -264,7 +264,7 @@ async function downloadRuntime(emit: Emit, requirement: JavaRequirement) {
       try {
         const response = await fetch(raw.url, {
           signal: AbortSignal.timeout(120_000),
-          headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
+          headers: { 'User-Agent': 'Asymptote-Launcher/1.2.4' },
         })
         if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}: ${relative}`)
         const hash = crypto.createHash('sha1')

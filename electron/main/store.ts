@@ -2,7 +2,8 @@ import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { Account, LauncherSettings } from '../../src/types/launcher'
+import type { Account, LauncherSettings, LauncherTheme } from '../../src/types/launcher'
+import { DEFAULT_HERO_IMAGE, normalizeCustomGallery, normalizeHeroImage } from '../../src/lib/galleryCatalog'
 import { clampMemory } from './memory'
 import { isLoaderKind, isLoaderVersion, isMinecraftVersion } from './versions'
 
@@ -16,6 +17,17 @@ const defaultSettings: LauncherSettings = {
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
+  theme: 'brass',
+  showHeroArt: true,
+  uiAnimations: true,
+  heroImage: DEFAULT_HERO_IMAGE,
+  customGallery: [],
+}
+
+const launcherThemes: LauncherTheme[] = ['brass', 'emerald', 'sapphire', 'crimson']
+
+function normalizeTheme(value: unknown): LauncherTheme {
+  return launcherThemes.includes(value as LauncherTheme) ? (value as LauncherTheme) : defaultSettings.theme
 }
 
 type SavedSettings = LauncherSettings & { neoForgeVersion?: string }
@@ -73,6 +85,7 @@ export function getSettings(): LauncherSettings {
   let loaderVersion = typeof value.loaderVersion === 'string' ? value.loaderVersion.trim() : ''
   if (!hasLoaderVersion && loader === 'neoforge') loaderVersion = legacyLoaderVersion || defaultSettings.loaderVersion
   if (loader === 'vanilla' || (loaderVersion && !isLoaderVersion(loaderVersion))) loaderVersion = ''
+  const customGallery = normalizeCustomGallery(value.customGallery)
   return {
     serverName: value.serverName || defaultSettings.serverName,
     serverAddress: value.serverAddress || '',
@@ -85,6 +98,11 @@ export function getSettings(): LauncherSettings {
     memoryGb: clampMemory(value.memoryGb),
     autoConnect: value.autoConnect === true,
     closeOnLaunch: value.closeOnLaunch === true,
+    theme: normalizeTheme(value.theme),
+    showHeroArt: value.showHeroArt !== false,
+    uiAnimations: value.uiAnimations !== false,
+    heroImage: normalizeHeroImage(value.heroImage, customGallery),
+    customGallery,
   }
 }
 
@@ -96,6 +114,7 @@ export function saveSettings(input: LauncherSettings): LauncherSettings {
   let loaderVersion = String(input.loaderVersion || '').trim()
   if (loader === 'vanilla') loaderVersion = ''
   if (loaderVersion && !isLoaderVersion(loaderVersion)) throw new Error('Некорректная версия ядра.')
+  const customGallery = normalizeCustomGallery(input.customGallery)
   const next: LauncherSettings = {
     ...current,
     ...input,
@@ -106,6 +125,11 @@ export function saveSettings(input: LauncherSettings): LauncherSettings {
     serverAddress: String(input.serverAddress).trim().slice(0, 255),
     manifestUrl: String(input.manifestUrl).trim(),
     memoryGb: clampMemory(input.memoryGb),
+    theme: normalizeTheme(input.theme),
+    showHeroArt: input.showHeroArt !== false,
+    uiAnimations: input.uiAnimations !== false,
+    heroImage: normalizeHeroImage(input.heroImage, customGallery),
+    customGallery,
   }
   if (!next.manifestUrl.startsWith('https://')) throw new Error('Ссылка на manifest.json должна использовать HTTPS.')
   fs.writeFileSync(path.join(dataDir(), 'settings.json'), JSON.stringify(next, null, 2), { mode: 0o600 })

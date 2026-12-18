@@ -2,10 +2,18 @@ export type AccountKind = 'offline'
 
 export type LoaderKind = 'vanilla' | 'neoforge' | 'forge' | 'fabric'
 
+export type LauncherTheme = 'brass' | 'emerald' | 'sapphire' | 'crimson'
+
 export interface Account {
   kind: AccountKind
   name: string
   uuid: string
+}
+
+export interface CustomGalleryImage {
+  id: string
+  name: string
+  dataUrl: string
 }
 
 export interface LauncherSettings {
@@ -18,6 +26,11 @@ export interface LauncherSettings {
   memoryGb: number
   autoConnect: boolean
   closeOnLaunch: boolean
+  theme: LauncherTheme
+  showHeroArt: boolean
+  uiAnimations: boolean
+  heroImage: string
+  customGallery: CustomGalleryImage[]
 }
 
 export interface MinecraftVersionInfo {

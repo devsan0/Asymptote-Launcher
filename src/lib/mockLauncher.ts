@@ -1,4 +1,5 @@
 import type { Account, LauncherApi, LauncherSettings, LoaderKind, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from '../types/launcher'
+import { DEFAULT_HERO_IMAGE, normalizeCustomGallery, normalizeHeroImage } from './galleryCatalog'
 
 const defaults: LauncherSettings = {
   serverName: 'Asymptote',
@@ -10,6 +11,26 @@ const defaults: LauncherSettings = {
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
+  theme: 'brass',
+  showHeroArt: true,
+  uiAnimations: true,
+  heroImage: DEFAULT_HERO_IMAGE,
+  customGallery: [],
+}
+
+const launcherThemes = ['brass', 'emerald', 'sapphire', 'crimson']
+
+function normalizeSettings(value: Partial<LauncherSettings>): LauncherSettings {
+  const customGallery = normalizeCustomGallery(value.customGallery)
+  return {
+    ...defaults,
+    ...value,
+    theme: launcherThemes.includes(value.theme as string) ? value.theme as LauncherSettings['theme'] : defaults.theme,
+    showHeroArt: value.showHeroArt !== false,
+    uiAnimations: value.uiAnimations !== false,
+    heroImage: normalizeHeroImage(value.heroImage, customGallery),
+    customGallery,
+  }
 }
 
 const minecraftVersions: MinecraftVersionInfo[] = [
@@ -41,7 +62,7 @@ const listeners = {
 
 let running = false
 let synced = false
-let settings: LauncherSettings = { ...defaults, ...JSON.parse(localStorage.getItem('mc-settings') || '{}') }
+let settings: LauncherSettings = normalizeSettings(JSON.parse(localStorage.getItem('mc-settings') || '{}') as LauncherSettings)
 let account: Account | null = JSON.parse(localStorage.getItem('mc-account') || 'null')
 let mockMods: PackEntry[] = [
   { path: 'mods/create.jar', name: 'create', size: 21_200_000, enabled: true },
@@ -70,8 +91,13 @@ function progress(phase: ProgressEvent['phase'], message: string, percent: numbe
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const mockLauncher: LauncherApi = {
-  async getSnapshot() { return { settings, account, appVersion: '1.2.3', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
-  async saveSettings(next) { settings = { ...next, memoryGb: Math.min(16, Math.max(2, next.memoryGb)) }; localStorage.setItem('mc-settings', JSON.stringify(settings)); return this.getSnapshot() },
+  async getSnapshot() { return { settings, account, appVersion: '1.2.4', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
+  async saveSettings(next) {
+    const saved = normalizeSettings({ ...next, memoryGb: Math.min(16, Math.max(2, next.memoryGb)) })
+    try { localStorage.setItem('mc-settings', JSON.stringify(saved)) } catch { throw new Error('Не удалось сохранить настройки: в хранилище браузера не хватает места для картинок галереи.') }
+    settings = saved
+    return this.getSnapshot()
+  },
   async loginOffline(name) {
     if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new Error('Ник: 3–16 символов, только латиница, цифры и _.')
     account = { kind: 'offline', name, uuid: crypto.randomUUID() }; localStorage.setItem('mc-account', JSON.stringify(account)); return account

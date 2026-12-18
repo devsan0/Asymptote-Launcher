@@ -21,7 +21,7 @@ export function isMinecraftVersion(value: unknown): value is string {
 async function fetchText(url: string, timeout = 20_000): Promise<string> {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(timeout),
-    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
+    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.4' },
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`)
   return await response.text()

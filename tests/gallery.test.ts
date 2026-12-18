@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { createCustomImageId, DEFAULT_HERO_IMAGE, MAX_CUSTOM_GALLERY, MAX_CUSTOM_IMAGE_CHARS, normalizeCustomGallery, normalizeHeroImage } from '../src/lib/galleryCatalog'
+
+const image = (id: string, dataUrl = 'data:image/jpeg;base64,AAAA') => ({ id, name: `Фон ${id}`, dataUrl })
+
+describe('gallery settings', () => {
+  it('keeps valid custom images and drops malformed entries', () => {
+    const result = normalizeCustomGallery([
+      image('custom-one-0001'),
+      { id: 'custom-bad-0001', name: 'bad', dataUrl: 'javascript:alert(1)' },
+      { id: 'custom-svg-0001', name: 'svg', dataUrl: 'data:image/svg+xml;base64,AAAA' },
+      { id: 'custom-empty-0001', name: 'empty', dataUrl: 'data:image/jpeg;base64,' },
+      { id: 'custom-huge-0001', name: 'huge', dataUrl: `data:image/jpeg;base64,${'A'.repeat(MAX_CUSTOM_IMAGE_CHARS)}` },
+      { id: 'custom-one', name: 'short id', dataUrl: 'data:image/jpeg;base64,AAAA' },
+      image('custom-one-0001', 'data:image/jpeg;base64,BBBB'),
+      null,
+      'custom-two-0001',
+    ])
+    expect(result).toEqual([image('custom-one-0001')])
+  })
+
+  it('caps the custom gallery and sanitizes names', () => {
+    const entries = Array.from({ length: MAX_CUSTOM_GALLERY + 3 }, (_, index) => ({
+      id: `custom-image-${index}`,
+      name: `  ${'x'.repeat(80)}  `,
+      dataUrl: 'data:image/png;base64,AAAA',
+    }))
+    const result = normalizeCustomGallery(entries)
+    expect(result).toHaveLength(MAX_CUSTOM_GALLERY)
+    expect(result[0].name).toHaveLength(48)
+    expect(normalizeCustomGallery([{ id: 'custom-no-name-0001', name: '   ', dataUrl: 'data:image/webp;base64,AAAA' }])[0].name).toBe('Своя картинка')
+  })
+
+  it('resolves hero image to a builtin, an existing custom image or the default', () => {
+    const custom = [image('custom-existing-0001')]
+    expect(normalizeHeroImage('gallery-04', custom)).toBe('gallery-04')
+    expect(normalizeHeroImage('custom-existing-0001', custom)).toBe('custom-existing-0001')
+    expect(normalizeHeroImage('custom-missing-0001', custom)).toBe(DEFAULT_HERO_IMAGE)
+    expect(normalizeHeroImage(undefined, custom)).toBe(DEFAULT_HERO_IMAGE)
+  })
+
+  it('creates unique custom image ids', () => {
+    const first = createCustomImageId()
+    const second = createCustomImageId()
+    expect(first).toMatch(/^custom-[A-Za-z0-9_-]{6,64}$/)
+    expect(first).not.toBe(second)
+  })
+})

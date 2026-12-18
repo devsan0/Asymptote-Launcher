@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Box, Check, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
+import { Box, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
 import Modal from './components/Modal'
-import VersionSelect, { type VersionOption } from './components/VersionSelect'
+import SettingsPage, { type SettingsSaveStatus, type SettingsSection } from './components/SettingsPage'
+import type { VersionOption } from './components/VersionSelect'
+import { LOADER_LABELS } from './lib/loaderLabels'
+import { resolveHeroImage } from './lib/gallery'
 import { mockLauncher } from './lib/mockLauncher'
-import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, LoaderKind, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
-import landscape from './assets/asymptote-aeronautics.png'
+import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
 
 const api = window.launcher || mockLauncher
 type Page = 'play' | 'pack' | 'logs' | 'settings'
-type Busy = 'check' | 'sync' | 'launch' | 'save' | null
+type Busy = 'check' | 'sync' | 'launch' | null
+
+const SETTINGS_SAVE_DELAY = 400
 
 const nav = [
   { id: 'play' as const, label: 'Играть', icon: Gamepad2 },
@@ -17,28 +21,37 @@ const nav = [
   { id: 'settings' as const, label: 'Настройки', icon: Settings },
 ]
 
-const LOADER_LABELS: Record<LoaderKind, string> = {
-  vanilla: 'Vanilla',
-  neoforge: 'NeoForge',
-  forge: 'Forge',
-  fabric: 'Fabric',
-}
-
-const loaderOptions: VersionOption[] = [
-  { value: 'neoforge', label: 'NeoForge', hint: 'Загрузчик для современных сборок' },
-  { value: 'forge', label: 'Forge', hint: 'Классический загрузчик модов' },
-  { value: 'fabric', label: 'Fabric', hint: 'Лёгкий загрузчик модов' },
-  { value: 'vanilla', label: 'Vanilla', hint: 'Чистый Minecraft без модов' },
-]
-
 function bytes(value: number) {
   if (!value) return '0 МБ'
   return `${(value / 1024 / 1024).toFixed(value > 100_000_000 ? 0 : 1)} МБ`
 }
 
+function sameSettings(a: LauncherSettings, b: LauncherSettings) {
+  return a.serverName === b.serverName
+    && a.serverAddress === b.serverAddress
+    && a.manifestUrl === b.manifestUrl
+    && a.minecraftVersion === b.minecraftVersion
+    && a.loader === b.loader
+    && a.loaderVersion === b.loaderVersion
+    && a.memoryGb === b.memoryGb
+    && a.autoConnect === b.autoConnect
+    && a.closeOnLaunch === b.closeOnLaunch
+    && a.theme === b.theme
+    && a.showHeroArt === b.showHeroArt
+    && a.uiAnimations === b.uiAnimations
+    && a.heroImage === b.heroImage
+    && a.customGallery.length === b.customGallery.length
+    && a.customGallery.every((image, index) => {
+      const other = b.customGallery[index]
+      return image === other || (image.id === other.id && image.name === other.name && image.dataUrl === other.dataUrl)
+    })
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<LauncherSnapshot | null>(null)
   const [page, setPage] = useState<Page>('play')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
+  const [saveStatus, setSaveStatus] = useState<SettingsSaveStatus>({ state: 'idle' })
   const [busy, setBusy] = useState<Busy>(null)
   const [modBusy, setModBusy] = useState<string | null>(null)
   const [report, setReport] = useState<SyncReport | null>(null)
@@ -53,9 +66,11 @@ export default function App() {
   const [minecraftLoading, setMinecraftLoading] = useState(true)
   const [loaderVersions, setLoaderVersions] = useState<string[]>([])
   const [loaderLoading, setLoaderLoading] = useState(false)
+  const lastSavedRef = useRef<LauncherSettings | null>(null)
+  const saveSeq = useRef(0)
 
   useEffect(() => {
-    void api.getSnapshot().then((value) => { setSnapshot(value); setDraft(value.settings) }).catch((e) => setError(String(e.message || e)))
+    void api.getSnapshot().then((value) => { lastSavedRef.current = value.settings; setSnapshot(value); setDraft(value.settings) }).catch((e) => setError(String(e.message || e)))
     const offProgress = api.onProgress(setProgress)
     const offLog = api.onLog((event) => setLogs((current) => [...current.slice(-399), event]))
     const offState = api.onGameState((running) => setSnapshot((current) => current ? { ...current, gameRunning: running } : current))
@@ -103,6 +118,45 @@ export default function App() {
     return () => { cancelled = true }
   }, [draftLoader, draftMinecraft])
 
+  // Settings are saved automatically shortly after any change.
+  useEffect(() => {
+    if (!draft || !lastSavedRef.current) return
+    const seq = ++saveSeq.current
+    const serverName = draft.serverName.trim()
+    const serverAddress = draft.serverAddress.trim()
+    const manifestUrl = draft.manifestUrl.trim()
+    if (!serverName) {
+      setSaveStatus({ state: 'invalid', message: 'Укажите название сервера.' })
+      return
+    }
+    if (!/^https:\/\//i.test(manifestUrl)) {
+      setSaveStatus({ state: 'invalid', message: 'Ссылка на manifest.json должна использовать HTTPS.' })
+      return
+    }
+    const next: LauncherSettings = { ...draft, serverName, serverAddress, manifestUrl }
+    if (sameSettings(next, lastSavedRef.current)) {
+      setSaveStatus((current) => current.state === 'idle' ? current : { state: 'idle' })
+      return
+    }
+    setSaveStatus({ state: 'saving' })
+    const timer = window.setTimeout(() => {
+      if (seq !== saveSeq.current) return
+      void api.saveSettings(next).then((saved) => {
+        if (seq !== saveSeq.current) return
+        lastSavedRef.current = saved.settings
+        setSnapshot(saved)
+        setSaveStatus({ state: 'idle' })
+      }).catch((e) => {
+        if (seq !== saveSeq.current) return
+        setSaveStatus({ state: 'error', message: e instanceof Error ? e.message : String(e) })
+      })
+    }, SETTINGS_SAVE_DELAY)
+    return () => {
+      window.clearTimeout(timer)
+      if (saveSeq.current === seq) saveSeq.current += 1
+    }
+  }, [draft])
+
   const run = async (action: Exclude<Busy, null>, task: () => Promise<SyncReport | void>) => {
     setBusy(action); setError(''); setNotice('')
     try {
@@ -142,15 +196,8 @@ export default function App() {
     await api.logout(); setSnapshot((current) => current ? { ...current, account: null } : current); setNotice('Профиль удалён с этого устройства')
   }
 
-  const saveSettings = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!draft) return
-    setBusy('save'); setError('')
-    try {
-      const next = await api.saveSettings(draft)
-      setSnapshot(next); setDraft(next.settings); setNotice('Настройки сохранены')
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-    finally { setBusy(null) }
+  const changeDraft = (update: LauncherSettings | ((current: LauncherSettings) => LauncherSettings)) => {
+    setDraft((current) => current ? (typeof update === 'function' ? update(current) : update) : current)
   }
 
   const toggleMod = async (entry: PackEntry, enabled: boolean) => {
@@ -181,16 +228,14 @@ export default function App() {
     { value: '', label: 'Последняя стабильная (авто)', hint: loaderVersions[0] ? `Сейчас: ${loaderVersions[0]}` : undefined },
     ...loaderVersions.map((version, index) => ({ value: version, label: version, hint: index === 0 ? 'последняя' : undefined })),
   ]
-  const loaderLabel = LOADER_LABELS[draft.loader]
-
-  return <div className="launcher-shell">
+  return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={settings.theme}>
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('play')} aria-label="На главную">
         <span className="brand-mark"><Cog size={29} strokeWidth={1.6} /></span>
         <span><strong>ASYMPTOTE</strong><small>LAUNCHER · {snapshot.appVersion}</small></span>
       </button>
       <nav aria-label="Основная навигация">
-        {nav.map((item, index) => <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setPage(item.id)}>
+        {nav.map((item, index) => <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setPage(item.id); if (item.id === 'settings') setSettingsSection(null) }}>
           <span className="nav-number">0{index + 1}</span><item.icon size={20} strokeWidth={1.7} /><span>{item.label}</span>{page === item.id && <ChevronRight size={16} className="nav-arrow" />}
         </button>)}
       </nav>
@@ -201,7 +246,7 @@ export default function App() {
 
     <main className="main-content">
       <header className="topbar">
-        <div>{page !== 'play' && <><span className="topbar-label">СЕРВЕР</span><strong>{settings.serverName}</strong><span className="server-address">{settings.serverAddress || 'адрес не задан'}</span></>}</div>
+        <div>{page !== 'play' && <><span className="topbar-label">СЕРВЕР</span><strong>{settings.serverName}</strong>{settings.serverAddress && <span className="server-address">{settings.serverAddress}</span>}</>}</div>
         <button className="profile-button" onClick={() => setAccountOpen(true)}>
           <span className="avatar"><UserRound size={19} /></span>
           <span><strong>{account?.name || 'Войти в аккаунт'}</strong></span>
@@ -211,7 +256,7 @@ export default function App() {
 
       <div className="page-scroll">
         {page === 'play' && <section className="play-page">
-          <div className="hero" style={{ backgroundImage: `url(${landscape})` }}>
+          <div className={settings.showHeroArt ? 'hero' : 'hero hero-plain'} style={settings.showHeroArt ? { backgroundImage: `url("${resolveHeroImage(settings)}")` } : undefined}>
             <div className="hero-shade" />
             <div className="hero-mechanics" aria-hidden="true"><Cog size={82} strokeWidth={0.8} /><Cog size={42} strokeWidth={0.9} /></div>
             <div className="hero-actions">
@@ -254,27 +299,18 @@ export default function App() {
           <div className="terminal" aria-live="polite"><div className="terminal-head"><Terminal size={16} /><span>launcher.log</span><span>{logs.length} строк</span></div>{logs.length ? logs.map((log, index) => <div className={`log-line ${log.type}`} key={index}><time>{new Date(log.time).toLocaleTimeString('ru-RU')}</time><span>{log.type.toUpperCase()}</span><pre>{log.text}</pre></div>) : <div className="empty-state"><ScrollText size={30} /><p>Журнал пуст.</p></div>}</div>
         </section>}
 
-        {page === 'settings' && <section className="content-page settings-page">
-          <div className="section-heading"><div><span className="eyebrow">КОНФИГУРАЦИЯ</span><h1>Настройки</h1><p>Серверная сборка и параметры запуска на этом компьютере.</p></div><button className="primary-small" type="submit" form="settings-form" disabled={busy !== null}>{busy === 'save' ? <RefreshCw className="spin" size={18} /> : <Check size={18} />}{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</button></div>
-          <form id="settings-form" onSubmit={saveSettings}>
-            <fieldset><legend>Сервер и GitHub</legend><div className="form-grid">
-              <label>Название сервера<input value={draft.serverName} onChange={(e) => setDraft({ ...draft, serverName: e.target.value })} required /></label>
-              <label>Адрес сервера<input value={draft.serverAddress} onChange={(e) => setDraft({ ...draft, serverAddress: e.target.value })} placeholder="play.server.ru:25565" /></label>
-              <label className="full">URL raw manifest.json<input value={draft.manifestUrl} onChange={(e) => setDraft({ ...draft, manifestUrl: e.target.value })} type="url" required /><small>Файл должен быть доступен по HTTPS без авторизации.</small></label>
-            </div></fieldset>
-            <fieldset><legend>Версия игры</legend><div className="form-grid">
-              <label>Minecraft<VersionSelect value={draft.minecraftVersion} options={minecraftOptions} onChange={(value) => setDraft({ ...draft, minecraftVersion: value, loaderVersion: '' })} loading={minecraftLoading} ariaLabel="Версия Minecraft" emptyText="Не удалось загрузить список версий" /><small>Стабильные релизы Mojang с 1.12.2 и новее.</small></label>
-              <label>Ядро<VersionSelect value={draft.loader} options={loaderOptions} onChange={(value) => setDraft({ ...draft, loader: value as LoaderKind, loaderVersion: '' })} ariaLabel="Ядро игры" /><small>Forge, NeoForge, Fabric или чистый Vanilla.</small></label>
-              {draft.loader !== 'vanilla' && <label>Версия {loaderLabel}<VersionSelect value={draft.loaderVersion} options={loaderVersionOptions} onChange={(value) => setDraft({ ...draft, loaderVersion: value })} loading={loaderLoading} ariaLabel={`Версия ${loaderLabel}`} emptyText={`Нет версий ${loaderLabel} для ${draft.minecraftVersion}`} /><small>«Последняя стабильная» подставляется при запуске.</small></label>}
-              <p className="field-note full"><CloudDownload size={14} />Сборка с сервера синхронизируется только при совпадении версии Minecraft и ядра с manifest.json.</p>
-            </div></fieldset>
-            <fieldset><legend>Запуск игры</legend><div className="form-grid">
-              <label>Оперативная память: {draft.memoryGb} ГБ<input type="range" min="2" max={snapshot.maxMemoryGb} step="1" value={Math.min(draft.memoryGb, snapshot.maxMemoryGb)} onChange={(e) => setDraft({ ...draft, memoryGb: Number(e.target.value) })} /></label>
-              <label className="toggle-row"><span><strong>Автовход на сервер</strong><small>Выключено — Minecraft откроется в главном меню, без подключения к серверу. Можно играть в одиночных мирах.</small></span><input type="checkbox" checked={draft.autoConnect} onChange={(e) => setDraft({ ...draft, autoConnect: e.target.checked })} /></label>
-              <label className="toggle-row"><span><strong>Скрывать лаунчер</strong><small>После успешного запуска игры</small></span><input type="checkbox" checked={draft.closeOnLaunch} onChange={(e) => setDraft({ ...draft, closeOnLaunch: e.target.checked })} /></label>
-            </div></fieldset>
-          </form>
-        </section>}
+        {page === 'settings' && <SettingsPage
+          section={settingsSection}
+          onSectionChange={setSettingsSection}
+          draft={draft}
+          onChange={changeDraft}
+          maxMemoryGb={snapshot.maxMemoryGb}
+          saveStatus={saveStatus}
+          minecraftOptions={minecraftOptions}
+          loaderVersionOptions={loaderVersionOptions}
+          minecraftLoading={minecraftLoading}
+          loaderLoading={loaderLoading}
+        />}
       </div>
 
       {progress && busy && <div className="progress-dock"><div><span>{progress.message}</span><strong>{progress.percent}%</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, progress.percent)}%` }} /></div>{progress.fileName && <small>{progress.fileName}</small>}</div>}

@@ -80,7 +80,7 @@ async function download(url: string, target: string, label: string) {
   emitProgress({ phase: 'install', message: `Скачиваем ${label}…`, current: 0, total: 1, percent: 0 })
   const response = await fetch(url, {
     signal: AbortSignal.timeout(90_000),
-    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
+    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.4' },
   })
   if (!response.ok || !response.body) throw new Error(`${label} недоступен (HTTP ${response.status}).`)
   const temporary = `${target}.part`
@@ -177,7 +177,7 @@ async function ensureFabric(minecraftVersion: string, loaderVersion: string): Pr
   const url = `https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(minecraftVersion)}/${encodeURIComponent(loaderVersion)}/profile/json`
   const response = await fetch(url, {
     signal: AbortSignal.timeout(45_000),
-    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.3' },
+    headers: { 'User-Agent': 'Asymptote-Launcher/1.2.4' },
   })
   if (!response.ok) throw new Error(`Fabric ${loaderVersion} недоступен для Minecraft ${minecraftVersion} (HTTP ${response.status}).`)
   const text = await response.text()
