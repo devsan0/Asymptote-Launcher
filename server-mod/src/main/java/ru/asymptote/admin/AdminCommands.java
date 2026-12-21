@@ -10,14 +10,9 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 import java.util.Comparator;
@@ -28,11 +23,6 @@ import java.util.UUID;
 public final class AdminCommands {
     private static final SuggestionProvider<CommandSourceStack> PLAYER_SUGGESTIONS = (context, builder) ->
             SharedSuggestionProvider.suggest(context.getSource().getServer().getPlayerList().getPlayerNamesArray(), builder);
-
-    private static final SuggestionProvider<CommandSourceStack> WARP_SUGGESTIONS = (context, builder) -> {
-        for (Warp warp : AdminData.warps()) builder.suggest(warp.getName());
-        return builder.buildFuture();
-    };
 
     private static final SuggestionProvider<CommandSourceStack> ROLE_SUGGESTIONS = (context, builder) -> {
         for (AdminRole role : AdminRole.values()) builder.suggest(role.id());
@@ -64,18 +54,6 @@ public final class AdminCommands {
                                 .executes(context -> feed(context, null))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> feed(context, EntityArgument.getPlayer(context, "player")))))
-                        .then(Commands.literal("warp")
-                                .then(Commands.argument("name", StringArgumentType.word()).suggests(WARP_SUGGESTIONS)
-                                        .executes(context -> warp(context, null))
-                                        .then(Commands.argument("player", EntityArgument.player())
-                                                .executes(context -> warp(context, EntityArgument.getPlayer(context, "player"))))))
-                        .then(Commands.literal("setwarp")
-                                .then(Commands.argument("name", StringArgumentType.word())
-                                        .executes(AdminCommands::setWarp)))
-                        .then(Commands.literal("delwarp")
-                                .then(Commands.argument("name", StringArgumentType.word()).suggests(WARP_SUGGESTIONS)
-                                        .executes(AdminCommands::delWarp)))
-                        .then(Commands.literal("warps").executes(AdminCommands::listWarps))
                         .then(Commands.literal("reload")
                                 .requires(source -> AdminPermissions.can(source, AdminRole.OWNER))
                                 .executes(AdminCommands::reload))
@@ -101,10 +79,6 @@ public final class AdminCommands {
                 "/as feed [ник] — накормить игрока",
                 "/as tps — TPS, MSPT и память сервера",
                 "/as broadcast <текст> — объявление всем игрокам",
-                "/as warp <имя> [ник] — телепорт к варпу",
-                "/as setwarp <имя> — создать варп в текущей точке",
-                "/as delwarp <имя> — удалить варп",
-                "/as warps — список варпов",
                 "/as reload — перечитать данные с диска (владелец)",
                 "/as admin add <ник> <owner|moderator> — выдать роль (владелец)",
                 "/as admin remove <ник> — забрать роль (владелец)",
@@ -119,7 +93,6 @@ public final class AdminCommands {
     private static int whois(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        MinecraftServer server = source.getServer();
         int ping = target.connection.latency();
         String ip = target.getIpAddress();
         String dimension = target.level().dimension().location().toString();
@@ -199,85 +172,11 @@ public final class AdminCommands {
         return 1;
     }
 
-    private static int warp(CommandContext<CommandSourceStack> context, ServerPlayer explicitTarget) {
-        CommandSourceStack source = context.getSource();
-        String name = StringArgumentType.getString(context, "name").toLowerCase(Locale.ROOT);
-        Warp warp = AdminData.warp(name);
-        if (warp == null) {
-            source.sendFailure(Component.literal("Варп «" + name + "» не найден. Список: /as warps"));
-            return 0;
-        }
-        ServerPlayer target = explicitTarget != null ? explicitTarget : source.getPlayer();
-        if (target == null) {
-            source.sendFailure(Component.literal("Из консоли укажите игрока: /as warp <имя> <ник>"));
-            return 0;
-        }
-        ResourceLocation dimensionId = ResourceLocation.tryParse(warp.getDimension());
-        ResourceKey<Level> dimensionKey = dimensionId == null ? null : ResourceKey.create(Registries.DIMENSION, dimensionId);
-        ServerLevel level = dimensionKey == null ? null : source.getServer().getLevel(dimensionKey);
-        if (level == null) {
-            source.sendFailure(Component.literal("Измерение варпа «" + name + "» недоступно: " + warp.getDimension()));
-            return 0;
-        }
-        target.stopRiding();
-        target.teleportTo(level, warp.getX(), warp.getY(), warp.getZ(), warp.getYaw(), warp.getPitch());
-        target.sendSystemMessage(Component.literal("Телепорт к варпу «" + name + "».").withStyle(ChatFormatting.GREEN));
-        source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName() + " телепортирован к варпу «" + name + "».").withStyle(ChatFormatting.GREEN), true);
-        return 1;
-    }
-
-    private static int setWarp(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
-        ServerPlayer player = source.getPlayer();
-        if (player == null) {
-            source.sendFailure(Component.literal("Эту команду можно выполнить только от лица игрока."));
-            return 0;
-        }
-        String rawName = StringArgumentType.getString(context, "name");
-        if (!AdminData.isWarpNameValid(rawName)) {
-            source.sendFailure(Component.literal("Недопустимое имя варпа. Разрешены латинские буквы, цифры, _ и -, до 24 символов."));
-            return 0;
-        }
-        String name = rawName.toLowerCase(Locale.ROOT);
-        String dimension = player.level().dimension().location().toString();
-        AdminData.putWarp(new Warp(name, dimension, player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
-        source.sendSuccess(() -> Component.literal("Варп «" + name + "» создан.").withStyle(ChatFormatting.GREEN), true);
-        return 1;
-    }
-
-    private static int delWarp(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
-        String name = StringArgumentType.getString(context, "name").toLowerCase(Locale.ROOT);
-        if (!AdminData.removeWarp(name)) {
-            source.sendFailure(Component.literal("Варп «" + name + "» не найден."));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.literal("Варп «" + name + "» удалён.").withStyle(ChatFormatting.GREEN), true);
-        return 1;
-    }
-
-    private static int listWarps(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
-        List<Warp> warps = AdminData.warps().stream()
-                .sorted(Comparator.comparing(Warp::getName))
-                .toList();
-        if (warps.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("Варпов пока нет."), false);
-            return 1;
-        }
-        source.sendSuccess(() -> Component.literal("Варпы (" + warps.size() + "):").withStyle(ChatFormatting.GOLD), false);
-        for (Warp warp : warps) {
-            source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, " - %s · %s (%.0f, %.0f, %.0f)",
-                    warp.getName(), warp.getDimension(), warp.getX(), warp.getY(), warp.getZ())).withStyle(ChatFormatting.GRAY), false);
-        }
-        return 1;
-    }
-
     private static int reload(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         AdminData.reload(source.getServer());
-        source.sendSuccess(() -> Component.literal("Данные перечитаны с диска. Админов: " + AdminData.admins().size()
-                + ", варпов: " + AdminData.warps().size() + ".").withStyle(ChatFormatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal("Данные перечитаны с диска. Админов: " + AdminData.admins().size() + ".")
+                .withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 

@@ -24,7 +24,7 @@ public final class AsymptoteAdminMod {
     private static void onServerStarted(ServerStartedEvent event) {
         AdminData.load(event.getServer());
         TpsTracker.reset();
-        LOGGER.info("[asymptote_admin] Загружено админов: {}, варпов: {}", AdminData.admins().size(), AdminData.warps().size());
+        LOGGER.info("[asymptote_admin] Загружено админов: {}", AdminData.admins().size());
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {

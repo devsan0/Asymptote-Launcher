@@ -13,25 +13,18 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
- * Persistent admin list and warps stored in {@code world/serverconfig/asymptote-admin.json}.
+ * Persistent admin list stored in {@code world/serverconfig/asymptote-admin.json}.
  */
 public final class AdminData {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String FILE_NAME = "asymptote-admin.json";
-    private static final Pattern WARP_NAME = Pattern.compile("[A-Za-z0-9_-]{1,24}");
 
     private List<AdminEntry> admins = new ArrayList<>();
-    private Map<String, Warp> warps = new LinkedHashMap<>();
 
     private static AdminData instance;
     private static Path filePath;
@@ -52,9 +45,7 @@ public final class AdminData {
             }
         }
         if (data.admins == null) data.admins = new ArrayList<>();
-        if (data.warps == null) data.warps = new LinkedHashMap<>();
         data.admins.removeIf(entry -> entry == null || entry.getUuid() == null || entry.getRole() == null);
-        data.warps.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
         instance = data;
     }
 
@@ -119,37 +110,6 @@ public final class AdminData {
         UUID uuid = online != null ? online.getUUID() : offlineUuid(rawName);
         boolean removed = data.admins.removeIf(entry ->
                 entry.getUuid().equals(uuid) || entry.getName().equalsIgnoreCase(rawName));
-        if (removed) save();
-        return removed;
-    }
-
-    public static Collection<Warp> warps() {
-        AdminData data = instance;
-        if (data == null) return List.of();
-        return List.copyOf(data.warps.values());
-    }
-
-    public static Warp warp(String name) {
-        AdminData data = instance;
-        if (data == null) return null;
-        return data.warps.get(name.toLowerCase(Locale.ROOT));
-    }
-
-    public static boolean isWarpNameValid(String name) {
-        return name != null && WARP_NAME.matcher(name).matches();
-    }
-
-    public static void putWarp(Warp warp) {
-        AdminData data = instance;
-        if (data == null) return;
-        data.warps.put(warp.getName().toLowerCase(Locale.ROOT), warp);
-        save();
-    }
-
-    public static boolean removeWarp(String name) {
-        AdminData data = instance;
-        if (data == null) return false;
-        boolean removed = data.warps.remove(name.toLowerCase(Locale.ROOT)) != null;
         if (removed) save();
         return removed;
     }
