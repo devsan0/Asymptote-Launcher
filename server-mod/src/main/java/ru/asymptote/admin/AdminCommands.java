@@ -46,14 +46,6 @@ public final class AdminCommands {
                         .then(Commands.literal("whois")
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(AdminCommands::whois)))
-                        .then(Commands.literal("heal")
-                                .executes(context -> heal(context, null))
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> heal(context, EntityArgument.getPlayer(context, "player")))))
-                        .then(Commands.literal("feed")
-                                .executes(context -> feed(context, null))
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> feed(context, EntityArgument.getPlayer(context, "player")))))
                         .then(Commands.literal("reload")
                                 .requires(source -> AdminPermissions.can(source, AdminRole.OWNER))
                                 .executes(AdminCommands::reload))
@@ -75,8 +67,6 @@ public final class AdminCommands {
         source.sendSuccess(() -> Component.literal("Asymptote Admin — команды:").withStyle(ChatFormatting.GOLD), false);
         String[] lines = {
                 "/as whois <ник> — информация об игроке",
-                "/as heal [ник] — вылечить игрока",
-                "/as feed [ник] — накормить игрока",
                 "/as tps — TPS, MSPT и память сервера",
                 "/as broadcast <текст> — объявление всем игрокам",
                 "/as reload — перечитать данные с диска (владелец)",
@@ -105,40 +95,6 @@ public final class AdminCommands {
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "Координаты: %.1f, %.1f, %.1f", target.getX(), target.getY(), target.getZ())), false);
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "Здоровье: %.1f/%.1f | Еда: %d/20",
                 target.getHealth(), target.getMaxHealth(), target.getFoodData().getFoodLevel())), false);
-        return 1;
-    }
-
-    private static int heal(CommandContext<CommandSourceStack> context, ServerPlayer explicitTarget) {
-        CommandSourceStack source = context.getSource();
-        ServerPlayer target = explicitTarget != null ? explicitTarget : source.getPlayer();
-        if (target == null) {
-            source.sendFailure(Component.literal("Укажите игрока: /as heal <ник>"));
-            return 0;
-        }
-        target.setHealth(target.getMaxHealth());
-        target.clearFire();
-        target.setAirSupply(target.getMaxAirSupply());
-        target.fallDistance = 0.0F;
-        if (target != source.getPlayer()) {
-            target.sendSystemMessage(Component.literal("Администратор вылечил вас.").withStyle(ChatFormatting.GREEN));
-        }
-        source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName() + " вылечен.").withStyle(ChatFormatting.GREEN), true);
-        return 1;
-    }
-
-    private static int feed(CommandContext<CommandSourceStack> context, ServerPlayer explicitTarget) {
-        CommandSourceStack source = context.getSource();
-        ServerPlayer target = explicitTarget != null ? explicitTarget : source.getPlayer();
-        if (target == null) {
-            source.sendFailure(Component.literal("Укажите игрока: /as feed <ник>"));
-            return 0;
-        }
-        target.getFoodData().setFoodLevel(20);
-        target.getFoodData().setSaturation(20.0F);
-        if (target != source.getPlayer()) {
-            target.sendSystemMessage(Component.literal("Администратор накормил вас.").withStyle(ChatFormatting.GREEN));
-        }
-        source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName() + " накормлен.").withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 

@@ -10,11 +10,11 @@
 .\gradlew.bat build
 ```
 
-Готовый jar появится в `build/libs/asymptote_admin-0.1.1.jar`.
+Готовый jar появится в `build/libs/asymptote_admin-0.1.2.jar`.
 
 ## Установка
 
-1. Загрузите `asymptote_admin-0.1.1.jar` в папку `mods` на сервере.
+1. Загрузите `asymptote_admin-0.1.2.jar` в папку `mods` на сервере.
 2. Перезапустите сервер. При старте в логе появится строка `[asymptote_admin] Загружено админов: 0`.
 3. Выдайте себе владельца **из консоли панели хостинга** (без слэша):
 
@@ -30,7 +30,7 @@
 
 | Роль | Что доступно |
 |---|---|
-| `moderator` | `whois`, `heal`, `feed`, `tps`, `broadcast`, `help` |
+| `moderator` | `whois`, `tps`, `broadcast`, `help` |
 | `owner` | всё то же + `admin add/remove/list`, `reload` |
 | консоль / командные блоки / ванильный op 4 | всё, всегда |
 
@@ -40,8 +40,6 @@
 
 - `/as` или `/as help` — список команд.
 - `/as whois <ник>` — UUID, IP, пинг, режим игры, измерение, координаты, здоровье и еда онлайн-игрока.
-- `/as heal [ник]` — вылечить себя или указанного игрока (сбрасывает огонь и запас воздуха).
-- `/as feed [ник]` — накормить себя или указанного игрока.
 - `/as tps` — TPS, MSPT, онлайн, использование памяти.
 - `/as broadcast <текст>` — объявление всем игрокам.
 - `/as reload` — перечитать файл данных с диска (владелец).
@@ -62,4 +60,4 @@
 
 ## Идеи для следующих версий
 
-`mute/unmute`, `freeze/unfreeze`, `vanish`, `invsee/endersee`, `warn/warns`, `seen`, `playtime`, `tempban`, `restart` с обратным отсчётом, `logs` действий админов, Discord-webhook уведомления, настраиваемые сообщения.
+`mute/unmute`, `freeze/unfreeze`, `vanish`, `heal`, `feed`, `invsee/endersee`, `warn/warns`, `seen`, `playtime`, `tempban`, `restart` с обратным отсчётом, `logs` действий админов, Discord-webhook уведомления, настраиваемые сообщения.
