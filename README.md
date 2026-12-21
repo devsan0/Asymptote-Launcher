@@ -2,7 +2,6 @@ Asymptote Launcher
 Лаунчер Windows 10/11 x64 для Minecraft с выбором версии и ядра (NeoForge, Forge, Fabric, Vanilla). Синхронизирует моды и конфиги с GitHub, докачивает изменённые файлы, проверяет SHA-256, обновляет сам себя через GitHub Releases.
 
 Возможности
-Офлайн-профиль по никнейму
 Выбор версии Minecraft и ядра (NeoForge, Forge, Fabric, Vanilla) из списка
 Автоустановка Minecraft, выбранного ядра и подходящей версии Java
 Отдельная папка игры для каждой версии/ядра, чтобы моды не конфликтовали
@@ -17,7 +16,7 @@ Asymptote Launcher
 
 Установка
 Скачайте Asymptote-Setup-*.exe из Releases.
-Установите и запустите ярлык Asymptote 1.21.1.
+Установите и запустите ярлык Asymptote.
 Введите ник.
 
 Исходники этой версии GitHub показывает автоматически внизу релиза — Source code (zip/tar.gz) для тега.
