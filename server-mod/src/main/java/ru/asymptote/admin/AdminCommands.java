@@ -36,14 +36,21 @@ public final class AdminCommands {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(
                 Commands.literal("as")
-                        .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
+                        .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR) || canClaim(source))
                         .executes(AdminCommands::help)
                         .then(Commands.literal("help").executes(AdminCommands::help))
-                        .then(Commands.literal("tps").executes(AdminCommands::tps))
+                        .then(Commands.literal("claim")
+                                .requires(AdminCommands::canClaim)
+                                .executes(AdminCommands::claim))
+                        .then(Commands.literal("tps")
+                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
+                                .executes(AdminCommands::tps))
                         .then(Commands.literal("broadcast")
+                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
                                 .then(Commands.argument("message", StringArgumentType.greedyString())
                                         .executes(AdminCommands::broadcast)))
                         .then(Commands.literal("whois")
+                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(AdminCommands::whois)))
                         .then(Commands.literal("reload")
@@ -62,10 +69,32 @@ public final class AdminCommands {
         );
     }
 
+    /**
+     * Allows the host of a singleplayer world to bootstrap admin access without opening LAN cheats,
+     * but only while the admin list is still empty. Dedicated servers never match this check.
+     */
+    private static boolean canClaim(CommandSourceStack source) {
+        if (!(source.getEntity() instanceof ServerPlayer player)) return false;
+        MinecraftServer server = source.getServer();
+        return server.isSingleplayerOwner(player.getGameProfile()) && AdminData.admins().isEmpty();
+    }
+
+    private static int claim(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!canClaim(source) || !(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("Команда доступна только владельцу одиночного мира, пока список админов пуст."));
+            return 0;
+        }
+        AdminData.upsertAdmin(player.getUUID(), player.getGameProfile().getName(), AdminRole.OWNER);
+        source.sendSuccess(() -> Component.literal("Админка включена: вы назначены владельцем.").withStyle(ChatFormatting.GREEN), true);
+        return 1;
+    }
+
     private static int help(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         source.sendSuccess(() -> Component.literal("Asymptote Admin — команды:").withStyle(ChatFormatting.GOLD), false);
         String[] lines = {
+                "/as claim — включить админку в своём одиночном мире (пока админов нет)",
                 "/as whois <ник> — информация об игроке",
                 "/as tps — TPS, MSPT и память сервера",
                 "/as broadcast <текст> — объявление всем игрокам",
