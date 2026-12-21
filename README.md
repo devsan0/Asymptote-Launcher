@@ -28,3 +28,7 @@ Asymptote Launcher
 npm install
 npm run dev:desktop
 npm run dist:win
+```
+
+Серверный админ-мод
+В папке `server-mod` — отдельный Gradle-проект серверного мода Asymptote Admin для NeoForge 1.21.1 (команды `/as ...`, роли `owner`/`moderator`). Сборка и список команд описаны в `server-mod/README.md`.
