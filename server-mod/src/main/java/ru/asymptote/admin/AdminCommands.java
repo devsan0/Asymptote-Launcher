@@ -105,6 +105,16 @@ public final class AdminCommands {
         return server.isSingleplayerOwner(player.getGameProfile()) && AdminData.admins().isEmpty();
     }
 
+    /**
+     * Re-sends the command tree (so /as appears or disappears without a re-login) and
+     * refreshes vanish visibility for a player whose owner role may have changed.
+     */
+    private static void syncRole(MinecraftServer server, ServerPlayer player) {
+        if (player == null) return;
+        VanishManager.refreshVisibility(server, player);
+        server.getCommands().sendCommands(player);
+    }
+
     private static int claim(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         if (!canClaim(source) || !(source.getEntity() instanceof ServerPlayer player)) {
@@ -112,6 +122,7 @@ public final class AdminCommands {
             return 0;
         }
         AdminData.upsertAdmin(player.getUUID(), player.getGameProfile().getName(), AdminRole.OWNER);
+        syncRole(source.getServer(), player);
         source.sendSuccess(() -> Component.literal("Админка включена: вы назначены владельцем.").withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
@@ -231,8 +242,12 @@ public final class AdminCommands {
 
     private static int reloadData(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        AdminData.reload(source.getServer());
-        WorldSettings.load(source.getServer());
+        MinecraftServer server = source.getServer();
+        AdminData.reload(server);
+        WorldSettings.load(server);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            syncRole(server, player);
+        }
         source.sendSuccess(() -> Component.literal("Данные перечитаны с диска. Владельцев: " + AdminData.admins().size()
                 + ", множитель лимита мобов: ×" + WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier()) + ".")
                 .withStyle(ChatFormatting.GREEN), true);
@@ -257,6 +272,9 @@ public final class AdminCommands {
             return 0;
         }
         AdminData.upsertAdmin(uuid, name, AdminRole.OWNER);
+        if (online != null) {
+            syncRole(server, online);
+        }
         source.sendSuccess(() -> Component.literal("Игрок " + name + " назначен владельцем (UUID: " + uuid + ").")
                 .withStyle(ChatFormatting.GREEN), true);
         return 1;
@@ -264,11 +282,13 @@ public final class AdminCommands {
 
     private static int removeAdmin(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
         String rawName = StringArgumentType.getString(context, "player");
-        if (!AdminData.removeAdmin(source.getServer(), rawName)) {
+        if (!AdminData.removeAdmin(server, rawName)) {
             source.sendFailure(Component.literal("Игрок «" + rawName + "» не найден в списке владельцев."));
             return 0;
         }
+        syncRole(server, server.getPlayerList().getPlayerByName(rawName));
         source.sendSuccess(() -> Component.literal("Игрок " + rawName + " больше не владелец.").withStyle(ChatFormatting.GREEN), true);
         return 1;
     }

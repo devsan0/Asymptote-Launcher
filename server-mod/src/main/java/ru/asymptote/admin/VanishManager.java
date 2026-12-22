@@ -123,13 +123,42 @@ public final class VanishManager {
     private static void show(MinecraftServer server, ServerPlayer target) {
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
             if (viewer == target || canSeeVanished(viewer)) continue;
-            viewer.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(target)));
-            if (viewer.level() != target.level()) continue;
-            if (isWithinTrackingRange(viewer, target)) {
-                showEntityTo(viewer, target);
+            showTo(viewer, target);
+        }
+    }
+
+    private static void showTo(ServerPlayer viewer, ServerPlayer target) {
+        viewer.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(target)));
+        if (viewer.level() != target.level()) return;
+        if (isWithinTrackingRange(viewer, target)) {
+            showEntityTo(viewer, target);
+        } else {
+            PENDING_SHOW.computeIfAbsent(target.getUUID(), ignored -> ConcurrentHashMap.newKeySet()).add(viewer.getUUID());
+        }
+    }
+
+    /**
+     * Re-applies vanish visibility after a player's owner role changed (granted, removed or reloaded).
+     * Owners start seeing vanished players immediately and demoted players stop seeing them,
+     * without waiting for a re-login.
+     */
+    public static void refreshVisibility(MinecraftServer server, ServerPlayer viewer) {
+        if (viewer == null || server == null) return;
+        boolean seesVanished = canSeeVanished(viewer);
+        for (ServerPlayer target : server.getPlayerList().getPlayers()) {
+            if (target == viewer || !isVanished(target)) continue;
+            if (seesVanished) {
+                showTo(viewer, target);
             } else {
-                PENDING_SHOW.computeIfAbsent(target.getUUID(), ignored -> ConcurrentHashMap.newKeySet()).add(viewer.getUUID());
+                hideFrom(viewer, target);
             }
+        }
+    }
+
+    public static void refreshAll(MinecraftServer server) {
+        if (server == null) return;
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            refreshVisibility(server, viewer);
         }
     }
 
