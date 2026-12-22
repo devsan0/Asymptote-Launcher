@@ -16,6 +16,7 @@ public final class AsymptoteAdminMod {
 
     public AsymptoteAdminMod(IEventBus modEventBus, ModContainer modContainer) {
         NeoForge.EVENT_BUS.addListener(AdminCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(AdminCommands::onCommandEvent);
         NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStarted);
         NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStopping);
         NeoForge.EVENT_BUS.addListener(TpsTracker::onServerTick);

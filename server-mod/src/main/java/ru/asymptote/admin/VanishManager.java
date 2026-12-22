@@ -93,12 +93,32 @@ public final class VanishManager {
         if (previous != null) {
             restoreFlight(target, previous.mayflyBefore);
             show(server, target);
+            broadcastPresence(server, target, true);
             return false;
         }
         Abilities abilities = target.getAbilities();
         VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
         hide(server, target);
+        broadcastPresence(server, target, false);
         return true;
+    }
+
+    /**
+     * Vanilla-style fake join/leave broadcast for vanish toggles: everyone sees the player
+     * leave the game when vanish turns on and rejoin when it turns off, so the vanish itself
+     * is indistinguishable from a normal disconnect/reconnect.
+     */
+    private static void broadcastPresence(MinecraftServer server, ServerPlayer target, boolean joined) {
+        if (server == null) return;
+        Component message = Component.translatable(
+                joined ? "multiplayer.player.joined" : "multiplayer.player.left",
+                target.getDisplayName()).withStyle(net.minecraft.ChatFormatting.YELLOW);
+        server.sendSystemMessage(message);
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            if (viewer != target) {
+                viewer.sendSystemMessage(message, false);
+            }
+        }
     }
 
     /**
