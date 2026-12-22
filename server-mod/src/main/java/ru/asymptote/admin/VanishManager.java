@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +23,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
@@ -60,6 +63,8 @@ public final class VanishManager {
     private static final Map<UUID, Set<UUID>> PENDING_SHOW = new ConcurrentHashMap<>();
     /** UUID -> original mayfly value for vanished players whose owner role was revoked while offline. */
     private static final Map<UUID, Boolean> PENDING_FLIGHT_RESTORE = new ConcurrentHashMap<>();
+    /** Removed owners whose next login must be put into survival mode. */
+    private static final Set<UUID> PENDING_SURVIVAL = ConcurrentHashMap.newKeySet();
     private static int tickCounter;
 
     private VanishManager() {
@@ -82,6 +87,7 @@ public final class VanishManager {
         VANISHED.clear();
         PENDING_SHOW.clear();
         PENDING_FLIGHT_RESTORE.clear();
+        PENDING_SURVIVAL.clear();
         tickCounter = 0;
     }
 
@@ -99,16 +105,44 @@ public final class VanishManager {
             return false;
         }
         Abilities abilities = target.getAbilities();
-        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
+        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly,
+                target.serverLevel().dimension(), target.getX(), target.getY(), target.getZ(),
+                target.getYRot(), target.getXRot()));
         hide(server, target);
         broadcastPresence(server, target, false);
         return true;
     }
 
     private static void disable(MinecraftServer server, ServerPlayer target, VanishState previous) {
-        restoreFlight(target, previous.mayflyBefore);
+        // Creative and spectator are allowed only together with vanish: leaving vanish drops back to survival.
+        GameType gameType = target.gameMode.getGameModeForPlayer();
+        boolean wasPrivilegedMode = gameType == GameType.CREATIVE || gameType == GameType.SPECTATOR;
+        if (wasPrivilegedMode) {
+            forceSurvival(target);
+        }
+        restoreFlight(target, wasPrivilegedMode ? false : previous.mayflyBefore);
+        teleportBack(server, target, previous);
         show(server, target);
         broadcastPresence(server, target, true);
+    }
+
+    private static void teleportBack(MinecraftServer server, ServerPlayer target, VanishState previous) {
+        if (server == null || previous.dimension == null) return;
+        ServerLevel level = server.getLevel(previous.dimension);
+        if (level == null) return;
+        target.teleportTo(level, previous.x, previous.y, previous.z, Set.of(), previous.yRot, previous.xRot);
+    }
+
+    private static void forceSurvival(ServerPlayer player) {
+        if (player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) {
+            player.setGameMode(GameType.SURVIVAL);
+        }
+        Abilities abilities = player.getAbilities();
+        if (abilities.mayfly || abilities.flying) {
+            abilities.mayfly = false;
+            abilities.flying = false;
+            player.onUpdateAbilities();
+        }
     }
 
     /**
@@ -134,6 +168,7 @@ public final class VanishManager {
             ServerPlayer online = server.getPlayerList().getPlayer(id);
             if (online != null) {
                 revokeVanish(server, online);
+                forceSurvival(online);
                 continue;
             }
             VanishState previous = VANISHED.remove(id);
@@ -141,6 +176,7 @@ public final class VanishManager {
             if (previous != null) {
                 PENDING_FLIGHT_RESTORE.put(id, previous.mayflyBefore);
             }
+            PENDING_SURVIVAL.add(id);
         }
     }
 
@@ -328,6 +364,9 @@ public final class VanishManager {
         if (restoreMayfly != null) {
             restoreFlight(joined, restoreMayfly);
         }
+        if (PENDING_SURVIVAL.remove(joined.getUUID())) {
+            forceSurvival(joined);
+        }
         boolean joinedSeesVanished = canSeeVanished(joined);
         for (ServerPlayer other : server.getPlayerList().getPlayers()) {
             if (other == joined) continue;
@@ -484,10 +523,23 @@ public final class VanishManager {
     private static final class VanishState {
         private final String displayName;
         private final boolean mayflyBefore;
+        private final ResourceKey<Level> dimension;
+        private final double x;
+        private final double y;
+        private final double z;
+        private final float yRot;
+        private final float xRot;
 
-        private VanishState(String displayName, boolean mayflyBefore) {
+        private VanishState(String displayName, boolean mayflyBefore, ResourceKey<Level> dimension,
+                            double x, double y, double z, float yRot, float xRot) {
             this.displayName = displayName;
             this.mayflyBefore = mayflyBefore;
+            this.dimension = dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yRot = yRot;
+            this.xRot = xRot;
         }
     }
 }

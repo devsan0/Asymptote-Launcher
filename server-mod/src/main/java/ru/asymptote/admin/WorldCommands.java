@@ -176,6 +176,13 @@ public final class WorldCommands {
     }
 
     private static int applyGameMode(CommandSourceStack source, ServerPlayer target, GameType type) {
+        if ((type == GameType.CREATIVE || type == GameType.SPECTATOR) && !VanishManager.isVanished(target)) {
+            String how = target == source.getEntity()
+                    ? "Сначала включите vanish: /as vanish."
+                    : "Сначала включите vanish для игрока " + target.getGameProfile().getName() + ".";
+            source.sendFailure(Component.literal("Режим «" + gameModeLabel(type) + "» доступен только в vanish. " + how));
+            return 0;
+        }
         if (target.gameMode.getGameModeForPlayer() == type) {
             source.sendFailure(Component.literal("У игрока " + target.getGameProfile().getName()
                     + " уже режим «" + gameModeLabel(type) + "»."));
