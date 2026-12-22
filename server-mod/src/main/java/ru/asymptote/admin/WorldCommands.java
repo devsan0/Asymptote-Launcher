@@ -93,7 +93,7 @@ public final class WorldCommands {
         boolean saved = server.isSingleplayer() || persistProperty("difficulty", difficulty.getKey());
         String suffix = saved ? "" : " Не удалось записать сложность в server.properties — после перезапуска она может сброситься.";
         source.sendSuccess(() -> Component.literal("Сложность мира: " + difficultyLabel(difficulty)
-                + " (" + difficulty.getKey() + ")." + suffix).withStyle(ChatFormatting.GREEN), true);
+                + " (" + difficulty.getKey() + ")." + suffix).withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -129,7 +129,7 @@ public final class WorldCommands {
         MinecraftServer server = source.getServer();
         server.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(enabled, server);
         source.sendSuccess(() -> Component.literal("Спавн мобов " + (enabled ? "включён" : "выключен") + ".")
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -141,7 +141,7 @@ public final class WorldCommands {
                 ? " (1 = как в ваниле, 2 = вдвое больше мобов, 0.5 = вдвое меньше)."
                 : " — естественный спавн мобов отключён.";
         context.getSource().sendSuccess(() -> Component.literal("Множитель лимита мобов: ×" + pretty + suffix)
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -184,7 +184,7 @@ public final class WorldCommands {
         target.setGameMode(type);
         Component message = Component.literal("Режим игры " + target.getGameProfile().getName() + ": "
                 + gameModeLabel(type) + " (" + type.getName() + ").");
-        source.sendSuccess(() -> message.copy().withStyle(ChatFormatting.GREEN), true);
+        source.sendSuccess(() -> message.copy().withStyle(ChatFormatting.GREEN), false);
         if (source.getEntity() != target) {
             target.sendSystemMessage(message.copy().withStyle(ChatFormatting.YELLOW));
         }
@@ -243,7 +243,7 @@ public final class WorldCommands {
         CommandSourceStack source = context.getSource();
         T value = source.getServer().getGameRules().getRule(key);
         value.setFromArgument(context, "value");
-        source.sendSuccess(() -> Component.literal("Правило " + key.getId() + " = " + value).withStyle(ChatFormatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal("Правило " + key.getId() + " = " + value).withStyle(ChatFormatting.GREEN), false);
         return value.getCommandResult();
     }
 
@@ -287,7 +287,7 @@ public final class WorldCommands {
             default -> "гроза";
         };
         source.sendSuccess(() -> Component.literal("Погода изменена: " + label + " (на " + ticks + " тиков).")
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return ticks;
     }
 
@@ -323,7 +323,7 @@ public final class WorldCommands {
         for (ServerLevel level : source.getServer().getAllLevels()) {
             level.setDayTime(time);
         }
-        source.sendSuccess(() -> Component.literal("Время установлено: " + time + " тиков.").withStyle(ChatFormatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal("Время установлено: " + time + " тиков.").withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -334,7 +334,7 @@ public final class WorldCommands {
         }
         long now = source.getServer().overworld().getDayTime();
         source.sendSuccess(() -> Component.literal("Время изменено на " + delta + " тиков (сейчас " + now + ").")
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -360,7 +360,7 @@ public final class WorldCommands {
         boolean saved = server.isSingleplayer() || persistProperty("pvp", Boolean.toString(enabled));
         String suffix = server.isSingleplayer() ? "" : (saved ? " Записано в server.properties." : " Не удалось записать в server.properties — после перезапуска значение может сброситься.");
         source.sendSuccess(() -> Component.literal("PvP " + (enabled ? "включён" : "выключен") + "." + suffix)
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 

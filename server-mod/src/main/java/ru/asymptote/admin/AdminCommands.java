@@ -263,7 +263,7 @@ public final class AdminCommands {
         }
         source.sendSuccess(() -> Component.literal("Данные перечитаны с диска. Владельцев: " + AdminData.admins().size()
                 + ", множитель лимита мобов: ×" + WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier()) + ".")
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -289,7 +289,7 @@ public final class AdminCommands {
             syncRole(server, online);
         }
         source.sendSuccess(() -> Component.literal("Игрок " + name + " назначен владельцем (UUID: " + uuid + ").")
-                .withStyle(ChatFormatting.GREEN), true);
+                .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
@@ -302,7 +302,7 @@ public final class AdminCommands {
             return 0;
         }
         syncRole(server, server.getPlayerList().getPlayerByName(rawName));
-        source.sendSuccess(() -> Component.literal("Игрок " + rawName + " больше не владелец.").withStyle(ChatFormatting.GREEN), true);
+        source.sendSuccess(() -> Component.literal("Игрок " + rawName + " больше не владелец.").withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
