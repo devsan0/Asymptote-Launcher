@@ -32,6 +32,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,8 @@ public final class VanishManager {
     private static final Map<UUID, VanishState> VANISHED = new ConcurrentHashMap<>();
     /** Target UUID -> viewer UUIDs that still have to receive the entity add packet once in range. */
     private static final Map<UUID, Set<UUID>> PENDING_SHOW = new ConcurrentHashMap<>();
+    /** UUID -> original mayfly value for vanished players whose owner role was revoked while offline. */
+    private static final Map<UUID, Boolean> PENDING_FLIGHT_RESTORE = new ConcurrentHashMap<>();
     private static int tickCounter;
 
     private VanishManager() {
@@ -78,6 +81,7 @@ public final class VanishManager {
     public static void clear() {
         VANISHED.clear();
         PENDING_SHOW.clear();
+        PENDING_FLIGHT_RESTORE.clear();
         tickCounter = 0;
     }
 
@@ -91,9 +95,7 @@ public final class VanishManager {
     public static boolean toggle(MinecraftServer server, ServerPlayer target) {
         VanishState previous = VANISHED.remove(target.getUUID());
         if (previous != null) {
-            restoreFlight(target, previous.mayflyBefore);
-            show(server, target);
-            broadcastPresence(server, target, true);
+            disable(server, target, previous);
             return false;
         }
         Abilities abilities = target.getAbilities();
@@ -101,6 +103,45 @@ public final class VanishManager {
         hide(server, target);
         broadcastPresence(server, target, false);
         return true;
+    }
+
+    private static void disable(MinecraftServer server, ServerPlayer target, VanishState previous) {
+        restoreFlight(target, previous.mayflyBefore);
+        show(server, target);
+        broadcastPresence(server, target, true);
+    }
+
+    /**
+     * Turns vanish off for a player who just lost the owner role, restoring visibility and flight.
+     */
+    public static void revokeVanish(MinecraftServer server, ServerPlayer target) {
+        if (server == null || target == null) return;
+        VanishState previous = VANISHED.remove(target.getUUID());
+        if (previous == null) return;
+        PENDING_FLIGHT_RESTORE.remove(target.getUUID());
+        disable(server, target, previous);
+        target.sendSystemMessage(Component.literal("Права владельца сняты — vanish выключен, вы снова видны игрокам.")
+                .withStyle(net.minecraft.ChatFormatting.YELLOW));
+    }
+
+    /**
+     * Clears vanish for owners removed from the admin list, both online and offline.
+     * Without this a demoted vanished player would stay invisible, immortal and able to fly.
+     */
+    public static void onOwnerRoleRevoked(MinecraftServer server, Collection<UUID> revokedIds) {
+        if (server == null || revokedIds == null || revokedIds.isEmpty()) return;
+        for (UUID id : revokedIds) {
+            ServerPlayer online = server.getPlayerList().getPlayer(id);
+            if (online != null) {
+                revokeVanish(server, online);
+                continue;
+            }
+            VanishState previous = VANISHED.remove(id);
+            PENDING_SHOW.remove(id);
+            if (previous != null) {
+                PENDING_FLIGHT_RESTORE.put(id, previous.mayflyBefore);
+            }
+        }
     }
 
     /**
@@ -283,6 +324,10 @@ public final class VanishManager {
         if (!(event.getEntity() instanceof ServerPlayer joined)) return;
         MinecraftServer server = joined.getServer();
         if (server == null) return;
+        Boolean restoreMayfly = PENDING_FLIGHT_RESTORE.remove(joined.getUUID());
+        if (restoreMayfly != null) {
+            restoreFlight(joined, restoreMayfly);
+        }
         boolean joinedSeesVanished = canSeeVanished(joined);
         for (ServerPlayer other : server.getPlayerList().getPlayers()) {
             if (other == joined) continue;

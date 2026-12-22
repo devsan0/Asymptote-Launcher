@@ -19,6 +19,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -256,8 +257,18 @@ public final class AdminCommands {
     private static int reloadData(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
+        Set<UUID> previousOwners = new HashSet<>();
+        for (AdminEntry entry : AdminData.admins()) {
+            previousOwners.add(entry.getUuid());
+        }
         AdminData.reload(server);
         WorldSettings.load(server);
+        Set<UUID> currentOwners = new HashSet<>();
+        for (AdminEntry entry : AdminData.admins()) {
+            currentOwners.add(entry.getUuid());
+        }
+        previousOwners.removeAll(currentOwners);
+        VanishManager.onOwnerRoleRevoked(server, previousOwners);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             syncRole(server, player);
         }
@@ -297,11 +308,21 @@ public final class AdminCommands {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
         String rawName = StringArgumentType.getString(context, "player");
+        ServerPlayer online = server.getPlayerList().getPlayerByName(rawName);
+        UUID offlineId = AdminData.offlineUuid(rawName);
+        Set<UUID> removedIds = new HashSet<>();
+        for (AdminEntry entry : AdminData.admins()) {
+            if (entry.getUuid().equals(offlineId) || entry.getName().equalsIgnoreCase(rawName)
+                    || (online != null && entry.getUuid().equals(online.getUUID()))) {
+                removedIds.add(entry.getUuid());
+            }
+        }
         if (!AdminData.removeAdmin(server, rawName)) {
             source.sendFailure(Component.literal("Игрок «" + rawName + "» не найден в списке владельцев."));
             return 0;
         }
-        syncRole(server, server.getPlayerList().getPlayerByName(rawName));
+        VanishManager.onOwnerRoleRevoked(server, removedIds);
+        syncRole(server, online);
         source.sendSuccess(() -> Component.literal("Игрок " + rawName + " больше не владелец.").withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
