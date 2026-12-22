@@ -4,7 +4,9 @@
   "package": "ru.asymptote.admin.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "PlayerListMixin"
+    "PlayerListMixin",
+    "SpawnStateMixin",
+    "MobCountsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

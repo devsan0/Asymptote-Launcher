@@ -3,8 +3,10 @@ package ru.asymptote.admin;
 import java.util.Locale;
 
 public enum AdminRole {
-    MODERATOR("moderator", "модератор", 1),
-    OWNER("owner", "владелец", 2);
+    OWNER("owner", "владелец", 2),
+    /** Legacy role from 0.1.5 and earlier; migrated to {@link #OWNER} when the admin list is loaded. */
+    @Deprecated
+    MODERATOR("moderator", "модератор", 1);
 
     private final String id;
     private final String displayName;
@@ -32,6 +34,7 @@ public enum AdminRole {
         if (value == null) return null;
         String normalized = value.trim().toLowerCase(Locale.ROOT);
         for (AdminRole role : values()) {
+            if (role == MODERATOR) continue;
             if (role.id.equals(normalized)) return role;
         }
         return null;

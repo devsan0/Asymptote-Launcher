@@ -1,18 +1,23 @@
 package ru.asymptote.admin;
 
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.TimeArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -94,17 +99,29 @@ public final class WorldCommands {
 
     // ---- /as mobs ----
 
+    private static final SuggestionProvider<CommandSourceStack> MULTIPLIER_SUGGESTIONS = (context, builder) -> {
+        for (String value : new String[]{"0", "0.5", "1", "2", "3", "5", "10"}) builder.suggest(value);
+        return builder.buildFuture();
+    };
+
     public static LiteralArgumentBuilder<CommandSourceStack> mobsNode() {
         return Commands.literal("mobs")
                 .requires(WorldCommands::isOwner)
-                .executes(context -> {
-                    boolean enabled = context.getSource().getServer().getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
-                    context.getSource().sendSuccess(() -> Component.literal("Спавн мобов: " + (enabled ? "включён" : "выключен"))
-                            .withStyle(ChatFormatting.GOLD), false);
-                    return 1;
-                })
+                .executes(WorldCommands::queryMobSpawning)
                 .then(Commands.literal("on").executes(context -> setMobSpawning(context, true)))
-                .then(Commands.literal("off").executes(context -> setMobSpawning(context, false)));
+                .then(Commands.literal("off").executes(context -> setMobSpawning(context, false)))
+                .then(Commands.argument("множитель", DoubleArgumentType.doubleArg(0.0D, 10.0D))
+                        .suggests(MULTIPLIER_SUGGESTIONS)
+                        .executes(WorldCommands::setMobMultiplier));
+    }
+
+    private static int queryMobSpawning(CommandContext<CommandSourceStack> context) {
+        boolean enabled = context.getSource().getServer().getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
+        double multiplier = WorldSettings.mobSpawnMultiplier();
+        context.getSource().sendSuccess(() -> Component.literal("Спавн мобов: " + (enabled ? "включён" : "выключен")
+                + " · множитель лимита мобов: ×" + WorldSettings.formatMobMultiplier(multiplier)
+                + (multiplier == 0.0D ? " (естественный спавн отключён)" : "")).withStyle(ChatFormatting.GOLD), false);
+        return 1;
     }
 
     private static int setMobSpawning(CommandContext<CommandSourceStack> context, boolean enabled) {
@@ -113,6 +130,64 @@ public final class WorldCommands {
         server.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(enabled, server);
         source.sendSuccess(() -> Component.literal("Спавн мобов " + (enabled ? "включён" : "выключен") + ".")
                 .withStyle(ChatFormatting.GREEN), true);
+        return 1;
+    }
+
+    private static int setMobMultiplier(CommandContext<CommandSourceStack> context) {
+        double multiplier = DoubleArgumentType.getDouble(context, "множитель");
+        WorldSettings.setMobSpawnMultiplier(multiplier);
+        String pretty = WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier());
+        String suffix = WorldSettings.mobSpawnMultiplier() > 0.0D
+                ? " (1 = как в ваниле, 2 = вдвое больше мобов, 0.5 = вдвое меньше)."
+                : " — естественный спавн мобов отключён.";
+        context.getSource().sendSuccess(() -> Component.literal("Множитель лимита мобов: ×" + pretty + suffix)
+                .withStyle(ChatFormatting.GREEN), true);
+        return 1;
+    }
+
+    // ---- /as gamemode ----
+
+    private static String gameModeLabel(GameType type) {
+        return switch (type) {
+            case SURVIVAL -> "выживание";
+            case CREATIVE -> "креатив";
+            case ADVENTURE -> "приключение";
+            case SPECTATOR -> "наблюдатель";
+        };
+    }
+
+    public static LiteralArgumentBuilder<CommandSourceStack> gamemodeNode() {
+        LiteralArgumentBuilder<CommandSourceStack> node = Commands.literal("gamemode")
+                .requires(WorldCommands::isOwner);
+        for (GameType type : new GameType[]{GameType.SURVIVAL, GameType.CREATIVE, GameType.ADVENTURE, GameType.SPECTATOR}) {
+            node.then(Commands.literal(type.getName())
+                    .executes(context -> {
+                        ServerPlayer self = context.getSource().getPlayer();
+                        if (self == null) {
+                            context.getSource().sendFailure(Component.literal("Укажите игрока: /as gamemode " + type.getName() + " <ник>"));
+                            return 0;
+                        }
+                        return applyGameMode(context.getSource(), self, type);
+                    })
+                    .then(Commands.argument("player", EntityArgument.player())
+                            .executes(context -> applyGameMode(context.getSource(), EntityArgument.getPlayer(context, "player"), type))));
+        }
+        return node;
+    }
+
+    private static int applyGameMode(CommandSourceStack source, ServerPlayer target, GameType type) {
+        if (target.gameMode.getGameModeForPlayer() == type) {
+            source.sendFailure(Component.literal("У игрока " + target.getGameProfile().getName()
+                    + " уже режим «" + gameModeLabel(type) + "»."));
+            return 0;
+        }
+        target.setGameMode(type);
+        Component message = Component.literal("Режим игры " + target.getGameProfile().getName() + ": "
+                + gameModeLabel(type) + " (" + type.getName() + ").");
+        source.sendSuccess(() -> message.copy().withStyle(ChatFormatting.GREEN), true);
+        if (source.getEntity() != target) {
+            target.sendSystemMessage(message.copy().withStyle(ChatFormatting.YELLOW));
+        }
         return 1;
     }
 
@@ -329,6 +404,7 @@ public final class WorldCommands {
 
         source.sendSuccess(() -> Component.literal("Сложность: " + difficultyLabel(difficulty)
                 + " | Мобы: " + onOff(rules.getBoolean(GameRules.RULE_DOMOBSPAWNING))
+                + " (×" + WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier()) + ")"
                 + " | PvP: " + onOff(server.isPvpAllowed())
                 + " | KeepInventory: " + onOff(rules.getBoolean(GameRules.RULE_KEEPINVENTORY))).withStyle(ChatFormatting.GOLD), false);
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,

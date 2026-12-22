@@ -46,7 +46,16 @@ public final class AdminData {
         }
         if (data.admins == null) data.admins = new ArrayList<>();
         data.admins.removeIf(entry -> entry == null || entry.getUuid() == null || entry.getRole() == null);
+        boolean migrated = false;
+        for (AdminEntry entry : data.admins) {
+            // The moderator role was removed in 0.1.6: existing moderators become owners.
+            if (entry.getRole() == AdminRole.MODERATOR) {
+                entry.setRole(AdminRole.OWNER);
+                migrated = true;
+            }
+        }
         instance = data;
+        if (migrated) save();
     }
 
     public static synchronized void unload() {

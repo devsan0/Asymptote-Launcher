@@ -25,13 +25,16 @@ public final class AsymptoteAdminMod {
 
     private static void onServerStarted(ServerStartedEvent event) {
         AdminData.load(event.getServer());
+        WorldSettings.load(event.getServer());
         TpsTracker.reset();
         ServerRestart.clear();
-        LOGGER.info("[asymptote_admin] Загружено админов: {}", AdminData.admins().size());
+        LOGGER.info("[asymptote_admin] Загружено владельцев: {}, множитель лимита мобов: x{}",
+                AdminData.admins().size(), WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier()));
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
         AdminData.unload();
+        WorldSettings.unload();
         TpsTracker.reset();
         ServerRestart.clear();
         VanishManager.clear();

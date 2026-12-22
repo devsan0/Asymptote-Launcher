@@ -25,28 +25,39 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * "Vanish" for staff:
+ * "Vanish" for owners:
  * <ul>
- *     <li>the vanished player is invisible (tab list, entity) for regular players, staff still see them;</li>
- *     <li>mobs ignore them and they take no damage;</li>
+ *     <li>the vanished player is invisible (tab list, entity) for regular players, owners still see them;</li>
+ *     <li>mobs ignore them and they take no damage or knockback;</li>
  *     <li>they can fly without switching to creative mode;</li>
- *     <li>their chat, death, advancement, join and leave messages are delivered to staff only;</li>
+ *     <li>their chat, death, advancement, join and leave messages are delivered to owners only;</li>
  *     <li>the state survives a logout during the same server session.</li>
  * </ul>
  */
 public final class VanishManager {
+    /** How often hidden packets are re-sent to non-owner viewers (in ticks). */
+    private static final int ENFORCE_INTERVAL = 5;
+
     /** UUID of a vanished player -> state captured when vanish was enabled. */
     private static final Map<UUID, VanishState> VANISHED = new ConcurrentHashMap<>();
+    /** Target UUID -> viewer UUIDs that still have to receive the entity add packet once in range. */
+    private static final Map<UUID, Set<UUID>> PENDING_SHOW = new ConcurrentHashMap<>();
+    private static int tickCounter;
 
     private VanishManager() {
     }
@@ -58,11 +69,16 @@ public final class VanishManager {
         NeoForge.EVENT_BUS.addListener(VanishManager::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(VanishManager::onChangeTarget);
         NeoForge.EVENT_BUS.addListener(VanishManager::onIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(VanishManager::onDamagePre);
+        NeoForge.EVENT_BUS.addListener(VanishManager::onKnockBack);
         NeoForge.EVENT_BUS.addListener(VanishManager::onChat);
+        NeoForge.EVENT_BUS.addListener(VanishManager::onServerTick);
     }
 
     public static void clear() {
         VANISHED.clear();
+        PENDING_SHOW.clear();
+        tickCounter = 0;
     }
 
     public static boolean isVanished(Entity entity) {
@@ -86,9 +102,10 @@ public final class VanishManager {
     }
 
     /**
-     * Makes the vanished player invisible to every non-staff viewer and re-applies vanish effects.
+     * Makes the vanished player invisible to every non-owner viewer and re-applies vanish effects.
      */
     private static void hide(MinecraftServer server, ServerPlayer target) {
+        PENDING_SHOW.remove(target.getUUID());
         applyFlight(target);
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
             if (viewer == target || canSeeVanished(viewer)) continue;
@@ -106,7 +123,13 @@ public final class VanishManager {
     private static void show(MinecraftServer server, ServerPlayer target) {
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
             if (viewer == target || canSeeVanished(viewer)) continue;
-            showTo(viewer, target);
+            viewer.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(target)));
+            if (viewer.level() != target.level()) continue;
+            if (isWithinTrackingRange(viewer, target)) {
+                showEntityTo(viewer, target);
+            } else {
+                PENDING_SHOW.computeIfAbsent(target.getUUID(), ignored -> ConcurrentHashMap.newKeySet()).add(viewer.getUUID());
+            }
         }
     }
 
@@ -115,10 +138,8 @@ public final class VanishManager {
         viewer.connection.send(new ClientboundRemoveEntitiesPacket(target.getId()));
     }
 
-    private static void showTo(ServerPlayer viewer, ServerPlayer target) {
-        viewer.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(target)));
-        if (!isWithinTrackingRange(viewer, target)) return;
-
+    private static void showEntityTo(ServerPlayer viewer, ServerPlayer target) {
+        viewer.connection.send(new ClientboundRemoveEntitiesPacket(target.getId()));
         viewer.connection.send(new ClientboundAddEntityPacket(target, 0, target.blockPosition()));
         List<SynchedEntityData.DataValue<?>> data = target.getEntityData().getNonDefaultValues();
         if (data != null && !data.isEmpty()) {
@@ -146,11 +167,66 @@ public final class VanishManager {
         return viewer.distanceToSqr(target) <= range * range;
     }
 
+    /**
+     * Some vanilla packets (server info updates, chunk tracking, re-login) can re-add a player to
+     * the client. Re-sending the removal packets a few times per second keeps vanished players
+     * hidden from non-owners regardless of what re-added them.
+     */
+    private static void onServerTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        if (VANISHED.isEmpty() && PENDING_SHOW.isEmpty()) return;
+
+        // Flight can be dropped by a game mode change, so keep it applied while vanished.
+        if (!VANISHED.isEmpty()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (isVanished(player)) applyFlight(player);
+            }
+        }
+
+        if (++tickCounter % ENFORCE_INTERVAL != 0) return;
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+
+        if (!VANISHED.isEmpty()) {
+            for (ServerPlayer target : players) {
+                if (!isVanished(target)) continue;
+                for (ServerPlayer viewer : players) {
+                    if (viewer == target || canSeeVanished(viewer)) continue;
+                    viewer.connection.send(new ClientboundPlayerInfoRemovePacket(List.of(target.getUUID())));
+                    if (viewer.level() == target.level()) {
+                        viewer.connection.send(new ClientboundRemoveEntitiesPacket(target.getId()));
+                    }
+                }
+            }
+        }
+
+        if (!PENDING_SHOW.isEmpty()) {
+            Iterator<Map.Entry<UUID, Set<UUID>>> iterator = PENDING_SHOW.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<UUID, Set<UUID>> entry = iterator.next();
+                ServerPlayer target = server.getPlayerList().getPlayer(entry.getKey());
+                if (target == null || isVanished(target)) {
+                    iterator.remove();
+                    continue;
+                }
+                entry.getValue().removeIf(viewerId -> {
+                    ServerPlayer viewer = server.getPlayerList().getPlayer(viewerId);
+                    if (viewer == null || viewer == target || canSeeVanished(viewer)) return true;
+                    if (viewer.level() == target.level() && isWithinTrackingRange(viewer, target)) {
+                        showEntityTo(viewer, target);
+                        return true;
+                    }
+                    return false;
+                });
+                if (entry.getValue().isEmpty()) iterator.remove();
+            }
+        }
+    }
+
     private static void onStartTracking(PlayerEvent.StartTracking event) {
         if (!(event.getEntity() instanceof ServerPlayer viewer)) return;
         if (canSeeVanished(viewer)) return;
         if (event.getTarget() instanceof ServerPlayer target && target != viewer && isVanished(target)) {
-            viewer.connection.send(new ClientboundRemoveEntitiesPacket(target.getId()));
+            hideFrom(viewer, target);
         }
     }
 
@@ -200,6 +276,19 @@ public final class VanishManager {
         }
     }
 
+    /** Backup for damage that reaches the health-application stage without the incoming event. */
+    private static void onDamagePre(LivingDamageEvent.Pre event) {
+        if (isVanished(event.getEntity())) {
+            event.setNewDamage(0.0F);
+        }
+    }
+
+    private static void onKnockBack(LivingKnockBackEvent event) {
+        if (isVanished(event.getEntity())) {
+            event.setCanceled(true);
+        }
+    }
+
     // ---- Flight without creative mode ----
 
     private static void applyFlight(ServerPlayer player) {
@@ -213,11 +302,16 @@ public final class VanishManager {
     private static void restoreFlight(ServerPlayer player, boolean mayflyBefore) {
         Abilities abilities = player.getAbilities();
         boolean mayfly = mayflyBefore || player.isCreative() || player.isSpectator();
+        boolean changed = false;
         if (abilities.mayfly != mayfly) {
             abilities.mayfly = mayfly;
-            if (!mayfly) abilities.flying = false;
-            player.onUpdateAbilities();
+            changed = true;
         }
+        if (!mayfly && abilities.flying) {
+            abilities.flying = false;
+            changed = true;
+        }
+        if (changed) player.onUpdateAbilities();
     }
 
     // ---- Hidden chat and system messages ----
@@ -233,7 +327,7 @@ public final class VanishManager {
     }
 
     /**
-     * Delivers a chat line to the console and only to staff (and the sender themselves).
+     * Delivers a chat line to the console and only to owners (and the sender themselves).
      */
     private static void sendToStaff(MinecraftServer server, ServerPlayer sender, Component line) {
         server.sendSystemMessage(line);
@@ -245,16 +339,16 @@ public final class VanishManager {
     }
 
     /**
-     * @return {@code true} for moderators and owners: only they see a vanished player and vanish-related messages.
+     * @return {@code true} for owners: only they see a vanished player and vanish-related messages.
      */
     public static boolean canSeeVanished(ServerPlayer player) {
-        return AdminPermissions.can(player.createCommandSourceStack(), AdminRole.MODERATOR);
+        return AdminPermissions.can(player.createCommandSourceStack(), AdminRole.OWNER);
     }
 
     /**
      * Called by the {@code PlayerList} mixin before a system message is broadcast to everyone.
      * Returns {@code true} when the message is about a vanished player (join, leave, death or
-     * advancement) and therefore must be delivered to staff only.
+     * advancement) and therefore must be delivered to owners only.
      */
     public static boolean shouldHideSystemMessage(Component message) {
         if (VANISHED.isEmpty() || message == null) return false;

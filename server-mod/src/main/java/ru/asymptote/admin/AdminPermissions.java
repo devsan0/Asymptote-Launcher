@@ -1,7 +1,9 @@
 package ru.asymptote.admin;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.ServerOpListEntry;
 
 public final class AdminPermissions {
     private AdminPermissions() {
@@ -9,8 +11,10 @@ public final class AdminPermissions {
 
     /**
      * Console/command blocks have no entity and are always treated as the owner.
-     * Players get their role from the mod's own admin list; vanilla op level 4
-     * is also accepted as the owner so the server operator cannot lock themselves out.
+     * Players get the owner role from the mod's own admin list; the host of a singleplayer
+     * world and real vanilla operators of level 4 are also accepted as owners.
+     * Level-4 permission granted only by "Open to LAN -> Allow Cheats" does NOT count:
+     * otherwise every guest of a LAN world would become an owner.
      */
     public static AdminRole roleOf(CommandSourceStack source) {
         if (source.getEntity() == null) return AdminRole.OWNER;
@@ -18,9 +22,14 @@ public final class AdminPermissions {
         if (source.getEntity() instanceof ServerPlayer player) {
             AdminRole custom = AdminData.roleOf(player);
             if (custom != null) return custom;
-        }
 
-        if (source.hasPermission(4)) return AdminRole.OWNER;
+            MinecraftServer server = player.getServer();
+            if (server != null) {
+                if (server.isSingleplayerOwner(player.getGameProfile())) return AdminRole.OWNER;
+                ServerOpListEntry entry = server.getPlayerList().getOps().get(player.getGameProfile());
+                if (entry != null && entry.getLevel() >= 4) return AdminRole.OWNER;
+            }
+        }
         return null;
     }
 
