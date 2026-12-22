@@ -246,7 +246,7 @@ public final class AdminCommands {
             source.sendFailure(Component.literal("Текст объявления не может быть пустым."));
             return 0;
         }
-        Component out = Component.literal("[Asymptote] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+        Component out = Component.literal("[Server] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
                 .append(Component.literal(message).withStyle(ChatFormatting.WHITE));
         source.getServer().getPlayerList().broadcastSystemMessage(out, false);
         source.sendSuccess(() -> Component.literal("Объявление отправлено.").withStyle(ChatFormatting.GREEN), false);

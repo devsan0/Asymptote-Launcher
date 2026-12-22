@@ -49,7 +49,7 @@ public final class ServerRestart {
                 source.sendFailure(Component.literal("Не удалось запустить скрипт перезапуска сервера."));
                 return 0;
             }
-            server.getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Сервер перезапускается...")
+            server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Сервер перезапускается...")
                     .withStyle(ChatFormatting.GOLD), false);
             AsymptoteAdminMod.LOGGER.info("[asymptote_admin] Перезапуск сервера по команде администратора.");
             server.halt(false);
@@ -57,7 +57,7 @@ public final class ServerRestart {
         }
         pendingPlan = plan;
         ticksLeft = seconds * 20;
-        server.getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Сервер будет перезагружен через "
+        server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Сервер будет перезагружен через "
                 + seconds + " " + secondsWord(seconds) + "...").withStyle(ChatFormatting.GOLD), false);
         return 1;
     }
@@ -69,7 +69,7 @@ public final class ServerRestart {
             return 0;
         }
         clear();
-        source.getServer().getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Перезагрузка сервера отменена.")
+        source.getServer().getPlayerList().broadcastSystemMessage(Component.literal("[Server] Перезагрузка сервера отменена.")
                 .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
@@ -80,19 +80,19 @@ public final class ServerRestart {
         ticksLeft--;
         if (ticksLeft > 0 && ticksLeft <= 60 && ticksLeft % 20 == 0) {
             int seconds = ticksLeft / 20;
-            server.getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Перезагрузка через "
+            server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Перезагрузка через "
                     + seconds + " " + secondsWord(seconds) + "...").withStyle(ChatFormatting.GOLD), false);
         }
         if (ticksLeft <= 0) {
             RestartPlan plan = pendingPlan;
             clear();
             if (plan != null && plan.launch()) {
-                server.getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Сервер перезапускается...")
+                server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Сервер перезапускается...")
                         .withStyle(ChatFormatting.GOLD), false);
                 AsymptoteAdminMod.LOGGER.info("[asymptote_admin] Перезапуск сервера по команде администратора.");
                 server.halt(false);
             } else {
-                server.getPlayerList().broadcastSystemMessage(Component.literal("[Asymptote] Не удалось запустить перезапуск сервера — перезапустите его вручную.")
+                server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Не удалось запустить перезапуск сервера — перезапустите его вручную.")
                         .withStyle(ChatFormatting.RED), false);
             }
         }
