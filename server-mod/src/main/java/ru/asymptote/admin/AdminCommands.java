@@ -14,6 +14,7 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.event.CommandEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
@@ -106,6 +107,10 @@ public final class AdminCommands {
                                 .executes(context -> toggleVanish(context, null))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> toggleVanish(context, EntityArgument.getPlayer(context, "player")))))
+                        .then(Commands.literal("vision")
+                                .requires(AdminCommands::isOwner)
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(AdminCommands::vision)))
                         .then(WorldCommands.difficultyNode())
                         .then(WorldCommands.mobsNode())
                         .then(WorldCommands.gameruleNode())
@@ -156,6 +161,7 @@ public final class AdminCommands {
             lines.add("/as status — сложность, мобы, погода, время и другие настройки");
             lines.add("/as broadcast <текст> — объявление всем игрокам");
             lines.add("/as vanish [ник] — скрыть себя (или игрока): невидимость для игроков, бессмертие, полёт; владельцы видят, чат/смерти/достижения/вход/выход — только им");
+            lines.add("/as vision <ник> — войти в режим наблюдателя и смотреть глазами игрока (vanish включится сам; Shift — выйти из чужих глаз)");
             lines.add("/as gamemode <survival|creative|adventure|spectator> [ник] — сменить режим игры");
             lines.add("/as difficulty [peaceful|easy|normal|hard] — сложность мира");
             lines.add("/as mobs — состояние спавна мобов и множитель лимита");
@@ -203,6 +209,31 @@ public final class AdminCommands {
             source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName()
                     + (nowHidden ? " скрыт (vanish включён)." : " снова виден (vanish выключен).")).withStyle(ChatFormatting.GREEN), false);
         }
+        return 1;
+    }
+
+    private static int vision(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer viewer = source.getPlayer();
+        if (viewer == null) {
+            source.sendFailure(Component.literal("Команда доступна только игроку."));
+            return 0;
+        }
+        ServerPlayer target = EntityArgument.getPlayer(context, "player");
+        if (target == viewer) {
+            source.sendFailure(Component.literal("Нельзя смотреть чужими глазами за самим собой."));
+            return 0;
+        }
+        MinecraftServer server = source.getServer();
+        if (!VanishManager.isVanished(viewer)) {
+            VanishManager.toggle(server, viewer);
+        }
+        if (viewer.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+            viewer.setGameMode(GameType.SPECTATOR);
+        }
+        viewer.setCamera(target);
+        source.sendSuccess(() -> Component.literal("Наблюдение за игроком " + target.getGameProfile().getName()
+                + ". Нажмите Shift, чтобы выйти из чужих глаз.").withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 

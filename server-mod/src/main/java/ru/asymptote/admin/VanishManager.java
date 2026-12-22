@@ -12,7 +12,6 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,7 +23,6 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
@@ -105,9 +103,7 @@ public final class VanishManager {
             return false;
         }
         Abilities abilities = target.getAbilities();
-        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly,
-                target.serverLevel().dimension(), target.getX(), target.getY(), target.getZ(),
-                target.getYRot(), target.getXRot()));
+        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
         hide(server, target);
         broadcastPresence(server, target, false);
         return true;
@@ -121,16 +117,8 @@ public final class VanishManager {
             forceSurvival(target);
         }
         restoreFlight(target, wasPrivilegedMode ? false : previous.mayflyBefore);
-        teleportBack(server, target, previous);
         show(server, target);
         broadcastPresence(server, target, true);
-    }
-
-    private static void teleportBack(MinecraftServer server, ServerPlayer target, VanishState previous) {
-        if (server == null || previous.dimension == null) return;
-        ServerLevel level = server.getLevel(previous.dimension);
-        if (level == null) return;
-        target.teleportTo(level, previous.x, previous.y, previous.z, Set.of(), previous.yRot, previous.xRot);
     }
 
     private static void forceSurvival(ServerPlayer player) {
@@ -523,23 +511,10 @@ public final class VanishManager {
     private static final class VanishState {
         private final String displayName;
         private final boolean mayflyBefore;
-        private final ResourceKey<Level> dimension;
-        private final double x;
-        private final double y;
-        private final double z;
-        private final float yRot;
-        private final float xRot;
 
-        private VanishState(String displayName, boolean mayflyBefore, ResourceKey<Level> dimension,
-                            double x, double y, double z, float yRot, float xRot) {
+        private VanishState(String displayName, boolean mayflyBefore) {
             this.displayName = displayName;
             this.mayflyBefore = mayflyBefore;
-            this.dimension = dimension;
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.yRot = yRot;
-            this.xRot = xRot;
         }
     }
 }
