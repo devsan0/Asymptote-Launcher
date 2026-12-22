@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
@@ -63,9 +65,6 @@ public final class VanishManager {
     private static final Map<UUID, Boolean> PENDING_FLIGHT_RESTORE = new ConcurrentHashMap<>();
     /** Removed owners whose next login must be put into survival mode. */
     private static final Set<UUID> PENDING_SURVIVAL = ConcurrentHashMap.newKeySet();
-    /** Viewer UUID -> target UUID for /as vision; re-attaches the camera for a few ticks if it was reset. */
-    private static final Map<UUID, UUID> VISION_TARGETS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Integer> VISION_RETRIES = new ConcurrentHashMap<>();
     private static int tickCounter;
 
     private VanishManager() {
@@ -89,8 +88,6 @@ public final class VanishManager {
         PENDING_SHOW.clear();
         PENDING_FLIGHT_RESTORE.clear();
         PENDING_SURVIVAL.clear();
-        VISION_TARGETS.clear();
-        VISION_RETRIES.clear();
         tickCounter = 0;
     }
 
@@ -108,7 +105,9 @@ public final class VanishManager {
             return false;
         }
         Abilities abilities = target.getAbilities();
-        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
+        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly,
+                target.serverLevel().dimension(), target.getX(), target.getY(), target.getZ(),
+                target.getYRot(), target.getXRot()));
         hide(server, target);
         return true;
     }
@@ -121,47 +120,21 @@ public final class VanishManager {
             forceSurvival(target);
         }
         restoreFlight(target, wasPrivilegedMode ? false : previous.mayflyBefore);
+        teleportBack(server, target, previous);
         show(server, target);
     }
 
     /**
-     * Attaches the viewer's camera to the target player (the same thing vanilla spectator mode does
-     * on right-click). The camera is re-attached on the next tick if a respawn/dimension packet resets it.
+     * Returns the player to the dimension and position where vanish was enabled.
+     * {@code connection.resetPosition()} updates the server's "good" position immediately, so the client's
+     * first movement packet after the teleport does not trigger a "moved too quickly!" warning in the log.
      */
-    public static void attachVision(MinecraftServer server, ServerPlayer viewer, ServerPlayer target) {
-        if (server == null || viewer == null || target == null) return;
-        viewer.setCamera(target);
-        VISION_TARGETS.put(viewer.getUUID(), target.getUUID());
-        VISION_RETRIES.put(viewer.getUUID(), 5);
-    }
-
-    private static void tickVision(MinecraftServer server) {
-        if (VISION_TARGETS.isEmpty()) return;
-        Iterator<Map.Entry<UUID, UUID>> iterator = VISION_TARGETS.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<UUID, UUID> entry = iterator.next();
-            ServerPlayer viewer = server.getPlayerList().getPlayer(entry.getKey());
-            ServerPlayer target = server.getPlayerList().getPlayer(entry.getValue());
-            if (viewer == null || target == null || !viewer.isSpectator() || !target.isAlive()) {
-                iterator.remove();
-                VISION_RETRIES.remove(entry.getKey());
-                continue;
-            }
-            if (viewer.getCamera() == target) {
-                // Camera is attached; stop enforcing so Shift can leave the target's eyes freely.
-                iterator.remove();
-                VISION_RETRIES.remove(entry.getKey());
-                continue;
-            }
-            viewer.setCamera(target);
-            int left = VISION_RETRIES.getOrDefault(entry.getKey(), 1) - 1;
-            if (left <= 0) {
-                iterator.remove();
-                VISION_RETRIES.remove(entry.getKey());
-            } else {
-                VISION_RETRIES.put(entry.getKey(), left);
-            }
-        }
+    private static void teleportBack(MinecraftServer server, ServerPlayer target, VanishState previous) {
+        if (server == null || previous.dimension == null) return;
+        ServerLevel level = server.getLevel(previous.dimension);
+        if (level == null) return;
+        target.teleportTo(level, previous.x, previous.y, previous.z, Set.of(), previous.yRot, previous.xRot);
+        target.connection.resetPosition();
     }
 
     private static void forceSurvival(ServerPlayer player) {
@@ -311,7 +284,6 @@ public final class VanishManager {
      */
     private static void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
-        tickVision(server);
         if (VANISHED.isEmpty() && PENDING_SHOW.isEmpty()) return;
 
         // Flight can be dropped by a game mode change, so keep it applied while vanished.
@@ -535,10 +507,23 @@ public final class VanishManager {
     private static final class VanishState {
         private final String displayName;
         private final boolean mayflyBefore;
+        private final ResourceKey<Level> dimension;
+        private final double x;
+        private final double y;
+        private final double z;
+        private final float yRot;
+        private final float xRot;
 
-        private VanishState(String displayName, boolean mayflyBefore) {
+        private VanishState(String displayName, boolean mayflyBefore, ResourceKey<Level> dimension,
+                            double x, double y, double z, float yRot, float xRot) {
             this.displayName = displayName;
             this.mayflyBefore = mayflyBefore;
+            this.dimension = dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yRot = yRot;
+            this.xRot = xRot;
         }
     }
 }
