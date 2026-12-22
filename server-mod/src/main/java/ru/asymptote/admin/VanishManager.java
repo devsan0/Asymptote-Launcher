@@ -1,6 +1,8 @@
 package ru.asymptote.admin;
 
 import com.mojang.datafixers.util.Pair;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
@@ -17,24 +19,34 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * "Vanish" for staff: a vanished player disappears from the tab list and from the world
- * for every other player, and mobs stop targeting them. The vanished player keeps playing normally.
+ * "Vanish" for staff:
+ * <ul>
+ *     <li>the vanished player is invisible (tab list, entity) for regular players, staff still see them;</li>
+ *     <li>mobs ignore them and they take no damage;</li>
+ *     <li>they can fly without switching to creative mode;</li>
+ *     <li>their chat, death, advancement, join and leave messages are delivered to staff only;</li>
+ *     <li>the state survives a logout during the same server session.</li>
+ * </ul>
  */
 public final class VanishManager {
-    private static final Set<UUID> VANISHED = ConcurrentHashMap.newKeySet();
+    /** UUID of a vanished player -> state captured when vanish was enabled. */
+    private static final Map<UUID, VanishState> VANISHED = new ConcurrentHashMap<>();
 
     private VanishManager() {
     }
@@ -42,10 +54,11 @@ public final class VanishManager {
     public static void register() {
         NeoForge.EVENT_BUS.addListener(VanishManager::onStartTracking);
         NeoForge.EVENT_BUS.addListener(VanishManager::onLoggedIn);
-        NeoForge.EVENT_BUS.addListener(VanishManager::onLoggedOut);
         NeoForge.EVENT_BUS.addListener(VanishManager::onRespawn);
         NeoForge.EVENT_BUS.addListener(VanishManager::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(VanishManager::onChangeTarget);
+        NeoForge.EVENT_BUS.addListener(VanishManager::onIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(VanishManager::onChat);
     }
 
     public static void clear() {
@@ -53,25 +66,32 @@ public final class VanishManager {
     }
 
     public static boolean isVanished(Entity entity) {
-        return entity instanceof Player player && VANISHED.contains(player.getUUID());
+        return entity instanceof Player player && VANISHED.containsKey(player.getUUID());
     }
 
     /**
      * @return {@code true} if the player is now hidden, {@code false} if they became visible again.
      */
     public static boolean toggle(MinecraftServer server, ServerPlayer target) {
-        if (VANISHED.remove(target.getUUID())) {
+        VanishState previous = VANISHED.remove(target.getUUID());
+        if (previous != null) {
+            restoreFlight(target, previous.mayflyBefore);
             show(server, target);
             return false;
         }
-        VANISHED.add(target.getUUID());
+        Abilities abilities = target.getAbilities();
+        VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
         hide(server, target);
         return true;
     }
 
+    /**
+     * Makes the vanished player invisible to every non-staff viewer and re-applies vanish effects.
+     */
     private static void hide(MinecraftServer server, ServerPlayer target) {
+        applyFlight(target);
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-            if (viewer == target) continue;
+            if (viewer == target || canSeeVanished(viewer)) continue;
             hideFrom(viewer, target);
         }
         for (ServerLevel level : server.getAllLevels()) {
@@ -85,7 +105,7 @@ public final class VanishManager {
 
     private static void show(MinecraftServer server, ServerPlayer target) {
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-            if (viewer == target) continue;
+            if (viewer == target || canSeeVanished(viewer)) continue;
             showTo(viewer, target);
         }
     }
@@ -128,6 +148,7 @@ public final class VanishManager {
 
     private static void onStartTracking(PlayerEvent.StartTracking event) {
         if (!(event.getEntity() instanceof ServerPlayer viewer)) return;
+        if (canSeeVanished(viewer)) return;
         if (event.getTarget() instanceof ServerPlayer target && target != viewer && isVanished(target)) {
             viewer.connection.send(new ClientboundRemoveEntitiesPacket(target.getId()));
         }
@@ -137,16 +158,19 @@ public final class VanishManager {
         if (!(event.getEntity() instanceof ServerPlayer joined)) return;
         MinecraftServer server = joined.getServer();
         if (server == null) return;
+        boolean joinedSeesVanished = canSeeVanished(joined);
         for (ServerPlayer other : server.getPlayerList().getPlayers()) {
-            if (other != joined && isVanished(other)) {
+            if (other == joined) continue;
+            if (isVanished(other) && !joinedSeesVanished) {
                 hideFrom(joined, other);
             }
+            if (isVanished(joined) && !canSeeVanished(other)) {
+                hideFrom(other, joined);
+            }
         }
-    }
-
-    private static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            VANISHED.remove(player.getUUID());
+        if (isVanished(joined)) {
+            // Re-apply vanish effects after re-login (the state survives logout within one server session).
+            hide(server, joined);
         }
     }
 
@@ -167,6 +191,115 @@ public final class VanishManager {
     private static void onChangeTarget(LivingChangeTargetEvent event) {
         if (isVanished(event.getNewAboutToBeSetTarget())) {
             event.setCanceled(true);
+        }
+    }
+
+    private static void onIncomingDamage(LivingIncomingDamageEvent event) {
+        if (isVanished(event.getEntity())) {
+            event.setCanceled(true);
+        }
+    }
+
+    // ---- Flight without creative mode ----
+
+    private static void applyFlight(ServerPlayer player) {
+        Abilities abilities = player.getAbilities();
+        if (!abilities.mayfly) {
+            abilities.mayfly = true;
+            player.onUpdateAbilities();
+        }
+    }
+
+    private static void restoreFlight(ServerPlayer player, boolean mayflyBefore) {
+        Abilities abilities = player.getAbilities();
+        boolean mayfly = mayflyBefore || player.isCreative() || player.isSpectator();
+        if (abilities.mayfly != mayfly) {
+            abilities.mayfly = mayfly;
+            if (!mayfly) abilities.flying = false;
+            player.onUpdateAbilities();
+        }
+    }
+
+    // ---- Hidden chat and system messages ----
+
+    private static void onChat(ServerChatEvent event) {
+        ServerPlayer sender = event.getPlayer();
+        if (!isVanished(sender)) return;
+        event.setCanceled(true);
+        MinecraftServer server = sender.getServer();
+        if (server == null) return;
+        Component line = Component.translatable("chat.type.text", sender.getDisplayName(), event.getMessage());
+        sendToStaff(server, sender, line);
+    }
+
+    /**
+     * Delivers a chat line to the console and only to staff (and the sender themselves).
+     */
+    private static void sendToStaff(MinecraftServer server, ServerPlayer sender, Component line) {
+        server.sendSystemMessage(line);
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            if (viewer == sender || canSeeVanished(viewer)) {
+                viewer.sendSystemMessage(line, false);
+            }
+        }
+    }
+
+    /**
+     * @return {@code true} for moderators and owners: only they see a vanished player and vanish-related messages.
+     */
+    public static boolean canSeeVanished(ServerPlayer player) {
+        return AdminPermissions.can(player.createCommandSourceStack(), AdminRole.MODERATOR);
+    }
+
+    /**
+     * Called by the {@code PlayerList} mixin before a system message is broadcast to everyone.
+     * Returns {@code true} when the message is about a vanished player (join, leave, death or
+     * advancement) and therefore must be delivered to staff only.
+     */
+    public static boolean shouldHideSystemMessage(Component message) {
+        if (VANISHED.isEmpty() || message == null) return false;
+        if (!(message.getContents() instanceof TranslatableContents translatable)) return false;
+        String key = translatable.getKey();
+        boolean relevant = key.startsWith("death.")
+                || key.equals("multiplayer.player.joined")
+                || key.equals("multiplayer.player.joined.renamed")
+                || key.equals("multiplayer.player.left")
+                || key.startsWith("chat.type.advancement.");
+        if (!relevant) return false;
+        return referencesVanished(translatable.getArgs());
+    }
+
+    private static boolean referencesVanished(Object[] args) {
+        if (args == null) return false;
+        for (Object arg : args) {
+            if (arg instanceof Component component && referencesVanished(component)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean referencesVanished(Component component) {
+        String text = component.getString();
+        for (VanishState state : VANISHED.values()) {
+            if (state.displayName.equals(text)) return true;
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (referencesVanished(sibling)) return true;
+        }
+        if (component.getContents() instanceof TranslatableContents nested) {
+            return referencesVanished(nested.getArgs());
+        }
+        return false;
+    }
+
+    private static final class VanishState {
+        private final String displayName;
+        private final boolean mayflyBefore;
+
+        private VanishState(String displayName, boolean mayflyBefore) {
+            this.displayName = displayName;
+            this.mayflyBefore = mayflyBefore;
         }
     }
 }

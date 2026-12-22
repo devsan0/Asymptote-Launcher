@@ -9,8 +9,11 @@ displayName="${mod_name}"
 authors="Asymptote"
 description='''
 Серверный админ-мод для NeoForge 1.21.1: собственные роли администраторов,
-команды модерации, варпы и диагностика сервера. Клиентам устанавливать не нужно.
+команды модерации, vanish, настройки мира и сервера, диагностика. Клиентам устанавливать не нужно.
 '''
+
+[[mixins]]
+config = "asymptote_admin.mixins.json"
 
 [[dependencies.${mod_id}]]
     modId="neoforge"

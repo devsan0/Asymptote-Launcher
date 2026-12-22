@@ -140,7 +140,7 @@ public final class AdminCommands {
             lines.add("/as tps — TPS, MSPT и память сервера");
             lines.add("/as status — сложность, мобы, погода, время и другие настройки");
             lines.add("/as broadcast <текст> — объявление всем игрокам");
-            lines.add("/as vanish [ник] — скрыть себя (или игрока) с сервера");
+            lines.add("/as vanish [ник] — скрыть себя (или игрока): невидимость для игроков, бессмертие, полёт; админы видят, чат/смерти/достижения/вход/выход — только им");
         }
         if (role != null && role.atLeast(AdminRole.OWNER)) {
             lines.add("/as difficulty [peaceful|easy|normal|hard] — сложность мира");
