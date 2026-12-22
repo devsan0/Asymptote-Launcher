@@ -1,6 +1,7 @@
 package ru.asymptote.admin;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -15,6 +16,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -29,35 +31,69 @@ public final class AdminCommands {
         return builder.buildFuture();
     };
 
+    private static final SuggestionProvider<CommandSourceStack> RESTART_SECONDS_SUGGESTIONS = (context, builder) -> {
+        for (String value : new String[]{"0", "5", "10", "30", "60"}) builder.suggest(value);
+        return builder.buildFuture();
+    };
+
     private AdminCommands() {
+    }
+
+    private static boolean isModerator(CommandSourceStack source) {
+        return AdminPermissions.can(source, AdminRole.MODERATOR);
+    }
+
+    private static boolean isOwner(CommandSourceStack source) {
+        return AdminPermissions.can(source, AdminRole.OWNER);
     }
 
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(
                 Commands.literal("as")
-                        .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR) || canClaim(source))
+                        .requires(source -> isModerator(source) || canClaim(source))
                         .executes(AdminCommands::help)
                         .then(Commands.literal("help").executes(AdminCommands::help))
                         .then(Commands.literal("claim")
                                 .requires(AdminCommands::canClaim)
                                 .executes(AdminCommands::claim))
                         .then(Commands.literal("tps")
-                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
+                                .requires(AdminCommands::isModerator)
                                 .executes(AdminCommands::tps))
+                        .then(Commands.literal("status")
+                                .requires(AdminCommands::isModerator)
+                                .executes(WorldCommands::status))
                         .then(Commands.literal("broadcast")
-                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
+                                .requires(AdminCommands::isModerator)
                                 .then(Commands.argument("message", StringArgumentType.greedyString())
                                         .executes(AdminCommands::broadcast)))
                         .then(Commands.literal("whois")
-                                .requires(source -> AdminPermissions.can(source, AdminRole.MODERATOR))
+                                .requires(AdminCommands::isModerator)
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(AdminCommands::whois)))
-                        .then(Commands.literal("reload")
-                                .requires(source -> AdminPermissions.can(source, AdminRole.OWNER))
-                                .executes(AdminCommands::reload))
+                        .then(Commands.literal("vanish")
+                                .requires(AdminCommands::isModerator)
+                                .executes(context -> toggleVanish(context, null))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .requires(AdminCommands::isOwner)
+                                        .executes(context -> toggleVanish(context, EntityArgument.getPlayer(context, "player")))))
+                        .then(WorldCommands.difficultyNode())
+                        .then(WorldCommands.mobsNode())
+                        .then(WorldCommands.gameruleNode())
+                        .then(WorldCommands.weatherNode())
+                        .then(WorldCommands.timeNode())
+                        .then(WorldCommands.pvpNode())
+                        .then(Commands.literal("server")
+                                .requires(AdminCommands::isOwner)
+                                .then(Commands.literal("reload")
+                                        .executes(context -> ServerRestart.scheduleFromCommand(context, 5))
+                                        .then(Commands.literal("cancel").executes(ServerRestart::cancelFromCommand))
+                                        .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 300))
+                                                .suggests(RESTART_SECONDS_SUGGESTIONS)
+                                                .executes(context -> ServerRestart.scheduleFromCommand(context, IntegerArgumentType.getInteger(context, "seconds")))))
+                                .then(Commands.literal("reloaddata").executes(AdminCommands::reloadData)))
                         .then(Commands.literal("admin")
-                                .requires(source -> AdminPermissions.can(source, AdminRole.OWNER))
+                                .requires(AdminCommands::isOwner)
                                 .then(Commands.literal("add")
                                         .then(Commands.argument("player", StringArgumentType.word()).suggests(PLAYER_SUGGESTIONS)
                                                 .then(Commands.argument("role", StringArgumentType.word()).suggests(ROLE_SUGGESTIONS)
@@ -92,19 +128,64 @@ public final class AdminCommands {
 
     private static int help(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        AdminRole role = AdminPermissions.roleOf(source);
         source.sendSuccess(() -> Component.literal("Asymptote Admin — команды:").withStyle(ChatFormatting.GOLD), false);
-        String[] lines = {
-                "/as claim — включить админку в своём одиночном мире (пока админов нет)",
-                "/as whois <ник> — информация об игроке",
-                "/as tps — TPS, MSPT и память сервера",
-                "/as broadcast <текст> — объявление всем игрокам",
-                "/as reload — перечитать данные с диска (владелец)",
-                "/as admin add <ник> <owner|moderator> — выдать роль (владелец)",
-                "/as admin remove <ник> — забрать роль (владелец)",
-                "/as admin list — список админов (владелец)"
-        };
+        List<String> lines = new ArrayList<>();
+        if (canClaim(source)) {
+            lines.add("/as claim — включить админку в своём одиночном мире (пока админов нет)");
+        }
+        if (role != null) {
+            lines.add("/as help — этот список");
+            lines.add("/as whois <ник> — информация об игроке");
+            lines.add("/as tps — TPS, MSPT и память сервера");
+            lines.add("/as status — сложность, мобы, погода, время и другие настройки");
+            lines.add("/as broadcast <текст> — объявление всем игрокам");
+            lines.add("/as vanish [ник] — скрыть себя (или игрока) с сервера");
+        }
+        if (role != null && role.atLeast(AdminRole.OWNER)) {
+            lines.add("/as difficulty [peaceful|easy|normal|hard] — сложность мира");
+            lines.add("/as mobs [on|off] — включить/выключить спавн мобов");
+            lines.add("/as gamerule <правило> [значение] — посмотреть/изменить правило мира");
+            lines.add("/as weather <clear|rain|thunder> [время] — погода");
+            lines.add("/as time <set|add|query> ... — время суток");
+            lines.add("/as pvp [on|off] — включить/выключить PvP");
+            lines.add("/as server reload [секунды] — перезапустить сервер (только выделенный сервер)");
+            lines.add("/as server reload cancel — отменить запланированный перезапуск");
+            lines.add("/as server reloaddata — перечитать данные админов с диска");
+            lines.add("/as admin add <ник> <owner|moderator> — выдать роль");
+            lines.add("/as admin remove <ник> — забрать роль");
+            lines.add("/as admin list — список админов");
+        }
         for (String line : lines) {
             source.sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
+        }
+        return 1;
+    }
+
+    private static int toggleVanish(CommandContext<CommandSourceStack> context, ServerPlayer explicitTarget) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer target = explicitTarget != null ? explicitTarget : source.getPlayer();
+        if (target == null) {
+            source.sendFailure(Component.literal("Укажите игрока: /as vanish <ник>"));
+            return 0;
+        }
+        boolean nowHidden = VanishManager.toggle(source.getServer(), target);
+        if (explicitTarget == null || target == source.getPlayer()) {
+            target.sendSystemMessage(Component.literal(nowHidden
+                            ? "Вы скрыты с сервера (vanish включён)."
+                            : "Вы снова видны игрокам (vanish выключен).")
+                    .withStyle(nowHidden ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
+            if (source.getEntity() == null) {
+                source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName()
+                        + (nowHidden ? " скрыт (vanish включён)." : " снова виден (vanish выключен).")).withStyle(ChatFormatting.GREEN), false);
+            }
+        } else {
+            target.sendSystemMessage(Component.literal(nowHidden
+                            ? "Администратор скрыл вас с сервера (vanish включён)."
+                            : "Администратор снова показал вас игрокам (vanish выключен).")
+                    .withStyle(ChatFormatting.YELLOW));
+            source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName()
+                    + (nowHidden ? " скрыт (vanish включён)." : " снова виден (vanish выключен).")).withStyle(ChatFormatting.GREEN), false);
         }
         return 1;
     }
@@ -157,7 +238,7 @@ public final class AdminCommands {
         return 1;
     }
 
-    private static int reload(CommandContext<CommandSourceStack> context) {
+    private static int reloadData(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         AdminData.reload(source.getServer());
         source.sendSuccess(() -> Component.literal("Данные перечитаны с диска. Админов: " + AdminData.admins().size() + ".")

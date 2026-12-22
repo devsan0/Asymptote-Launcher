@@ -19,16 +19,21 @@ public final class AsymptoteAdminMod {
         NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStarted);
         NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStopping);
         NeoForge.EVENT_BUS.addListener(TpsTracker::onServerTick);
+        NeoForge.EVENT_BUS.addListener(ServerRestart::onServerTick);
+        VanishManager.register();
     }
 
     private static void onServerStarted(ServerStartedEvent event) {
         AdminData.load(event.getServer());
         TpsTracker.reset();
+        ServerRestart.clear();
         LOGGER.info("[asymptote_admin] Загружено админов: {}", AdminData.admins().size());
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
         AdminData.unload();
         TpsTracker.reset();
+        ServerRestart.clear();
+        VanishManager.clear();
     }
 }
