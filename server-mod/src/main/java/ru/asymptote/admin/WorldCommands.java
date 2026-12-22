@@ -192,9 +192,6 @@ public final class WorldCommands {
         Component message = Component.literal("Режим игры " + target.getGameProfile().getName() + ": "
                 + gameModeLabel(type) + " (" + type.getName() + ").");
         source.sendSuccess(() -> message.copy().withStyle(ChatFormatting.GREEN), false);
-        if (source.getEntity() != target) {
-            target.sendSystemMessage(message.copy().withStyle(ChatFormatting.YELLOW));
-        }
         return 1;
     }
 

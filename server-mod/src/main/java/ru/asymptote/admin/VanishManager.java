@@ -63,6 +63,9 @@ public final class VanishManager {
     private static final Map<UUID, Boolean> PENDING_FLIGHT_RESTORE = new ConcurrentHashMap<>();
     /** Removed owners whose next login must be put into survival mode. */
     private static final Set<UUID> PENDING_SURVIVAL = ConcurrentHashMap.newKeySet();
+    /** Viewer UUID -> target UUID for /as vision; re-attaches the camera for a few ticks if it was reset. */
+    private static final Map<UUID, UUID> VISION_TARGETS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> VISION_RETRIES = new ConcurrentHashMap<>();
     private static int tickCounter;
 
     private VanishManager() {
@@ -86,6 +89,8 @@ public final class VanishManager {
         PENDING_SHOW.clear();
         PENDING_FLIGHT_RESTORE.clear();
         PENDING_SURVIVAL.clear();
+        VISION_TARGETS.clear();
+        VISION_RETRIES.clear();
         tickCounter = 0;
     }
 
@@ -105,7 +110,6 @@ public final class VanishManager {
         Abilities abilities = target.getAbilities();
         VANISHED.put(target.getUUID(), new VanishState(target.getDisplayName().getString(), abilities.mayfly));
         hide(server, target);
-        broadcastPresence(server, target, false);
         return true;
     }
 
@@ -118,7 +122,46 @@ public final class VanishManager {
         }
         restoreFlight(target, wasPrivilegedMode ? false : previous.mayflyBefore);
         show(server, target);
-        broadcastPresence(server, target, true);
+    }
+
+    /**
+     * Attaches the viewer's camera to the target player (the same thing vanilla spectator mode does
+     * on right-click). The camera is re-attached on the next tick if a respawn/dimension packet resets it.
+     */
+    public static void attachVision(MinecraftServer server, ServerPlayer viewer, ServerPlayer target) {
+        if (server == null || viewer == null || target == null) return;
+        viewer.setCamera(target);
+        VISION_TARGETS.put(viewer.getUUID(), target.getUUID());
+        VISION_RETRIES.put(viewer.getUUID(), 5);
+    }
+
+    private static void tickVision(MinecraftServer server) {
+        if (VISION_TARGETS.isEmpty()) return;
+        Iterator<Map.Entry<UUID, UUID>> iterator = VISION_TARGETS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, UUID> entry = iterator.next();
+            ServerPlayer viewer = server.getPlayerList().getPlayer(entry.getKey());
+            ServerPlayer target = server.getPlayerList().getPlayer(entry.getValue());
+            if (viewer == null || target == null || !viewer.isSpectator() || !target.isAlive()) {
+                iterator.remove();
+                VISION_RETRIES.remove(entry.getKey());
+                continue;
+            }
+            if (viewer.getCamera() == target) {
+                // Camera is attached; stop enforcing so Shift can leave the target's eyes freely.
+                iterator.remove();
+                VISION_RETRIES.remove(entry.getKey());
+                continue;
+            }
+            viewer.setCamera(target);
+            int left = VISION_RETRIES.getOrDefault(entry.getKey(), 1) - 1;
+            if (left <= 0) {
+                iterator.remove();
+                VISION_RETRIES.remove(entry.getKey());
+            } else {
+                VISION_RETRIES.put(entry.getKey(), left);
+            }
+        }
     }
 
     private static void forceSurvival(ServerPlayer player) {
@@ -142,8 +185,6 @@ public final class VanishManager {
         if (previous == null) return;
         PENDING_FLIGHT_RESTORE.remove(target.getUUID());
         disable(server, target, previous);
-        target.sendSystemMessage(Component.literal("Права владельца сняты — vanish выключен, вы снова видны игрокам.")
-                .withStyle(net.minecraft.ChatFormatting.YELLOW));
     }
 
     /**
@@ -165,24 +206,6 @@ public final class VanishManager {
                 PENDING_FLIGHT_RESTORE.put(id, previous.mayflyBefore);
             }
             PENDING_SURVIVAL.add(id);
-        }
-    }
-
-    /**
-     * Vanilla-style fake join/leave broadcast for vanish toggles: everyone sees the player
-     * leave the game when vanish turns on and rejoin when it turns off, so the vanish itself
-     * is indistinguishable from a normal disconnect/reconnect.
-     */
-    private static void broadcastPresence(MinecraftServer server, ServerPlayer target, boolean joined) {
-        if (server == null) return;
-        Component message = Component.translatable(
-                joined ? "multiplayer.player.joined" : "multiplayer.player.left",
-                target.getDisplayName()).withStyle(net.minecraft.ChatFormatting.YELLOW);
-        server.sendSystemMessage(message);
-        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-            if (viewer != target) {
-                viewer.sendSystemMessage(message, false);
-            }
         }
     }
 
@@ -288,6 +311,7 @@ public final class VanishManager {
      */
     private static void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+        tickVision(server);
         if (VANISHED.isEmpty() && PENDING_SHOW.isEmpty()) return;
 
         // Flight can be dropped by a game mode change, so keep it applied while vanished.

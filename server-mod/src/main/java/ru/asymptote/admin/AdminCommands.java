@@ -202,10 +202,6 @@ public final class AdminCommands {
                         + (nowHidden ? " скрыт (vanish включён)." : " снова виден (vanish выключен).")).withStyle(ChatFormatting.GREEN), false);
             }
         } else {
-            target.sendSystemMessage(Component.literal(nowHidden
-                            ? "Владелец скрыл вас с сервера (vanish включён)."
-                            : "Владелец снова показал вас игрокам (vanish выключен).")
-                    .withStyle(ChatFormatting.YELLOW));
             source.sendSuccess(() -> Component.literal("Игрок " + target.getGameProfile().getName()
                     + (nowHidden ? " скрыт (vanish включён)." : " снова виден (vanish выключен).")).withStyle(ChatFormatting.GREEN), false);
         }
@@ -231,7 +227,7 @@ public final class AdminCommands {
         if (viewer.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
             viewer.setGameMode(GameType.SPECTATOR);
         }
-        viewer.setCamera(target);
+        VanishManager.attachVision(server, viewer, target);
         source.sendSuccess(() -> Component.literal("Наблюдение за игроком " + target.getGameProfile().getName()
                 + ". Нажмите Shift, чтобы выйти из чужих глаз.").withStyle(ChatFormatting.GREEN), false);
         return 1;
