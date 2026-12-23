@@ -36,6 +36,75 @@ describe('GitHub pack synchronization', () => {
     expect(second.status).toBe('current')
     expect(second.changedFiles).toBe(0)
   })
+  it('pulls config files from the manifest together with mods', async () => {
+    const config = Buffer.from('difficulty=hard\n')
+    const configHash = crypto.createHash('sha256').update(config).digest('hex')
+    const withConfig = {
+      ...manifest,
+      files: [
+        ...manifest.files,
+        { path: 'config/server.toml', url: 'https://cdn.test/config/server.toml', sha256: configHash, size: config.length },
+        { path: 'config/nested/tree.json', url: 'https://cdn.test/config/nested/tree.json', sha256: configHash, size: config.length },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const value = String(url)
+      if (value.endsWith('manifest.json')) return new Response(JSON.stringify(withConfig), { status: 200 })
+      if (value.endsWith('test.jar')) return new Response(content, { status: 200 })
+      if (value.endsWith('server.toml') || value.endsWith('tree.json')) return new Response(config, { status: 200 })
+      return new Response('missing', { status: 404 })
+    }))
+    const first = await checkPack('https://cdn.test/manifest.json', vi.fn())
+    expect(first.changedFiles).toBe(3)
+    const report = await syncPack('https://cdn.test/manifest.json', vi.fn())
+    expect(report.status).toBe('synced')
+    expect(fs.readFileSync(path.join(testRoot, 'minecraft', 'config', 'server.toml'), 'utf8')).toBe('difficulty=hard\n')
+    expect(fs.readFileSync(path.join(testRoot, 'minecraft', 'config', 'nested', 'tree.json'), 'utf8')).toBe('difficulty=hard\n')
+    expect(report.entries.map((entry) => entry.path)).toEqual(['mods/test.jar'])
+    const second = await checkPack('https://cdn.test/manifest.json', vi.fn())
+    expect(second.status).toBe('current')
+  })
+  it('updates changed configs and removes orphaned managed configs only', async () => {
+    const config = Buffer.from('old=1\n')
+    const configHash = crypto.createHash('sha256').update(config).digest('hex')
+    const baseFiles = [
+      ...manifest.files,
+      { path: 'config/server.toml', url: 'https://cdn.test/config/server.toml', sha256: configHash, size: config.length },
+    ]
+    let files = baseFiles
+    let servedConfig = config
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const value = String(url)
+      if (value.endsWith('manifest.json')) return new Response(JSON.stringify({ ...manifest, files }), { status: 200 })
+      if (value.endsWith('test.jar')) return new Response(content, { status: 200 })
+      if (value.endsWith('server.toml')) return new Response(servedConfig, { status: 200 })
+      return new Response('missing', { status: 404 })
+    }))
+    await syncPack('https://cdn.test/manifest.json', vi.fn())
+    const configPath = path.join(testRoot, 'minecraft', 'config', 'server.toml')
+    expect(fs.readFileSync(configPath, 'utf8')).toBe('old=1\n')
+    const playerConfig = path.join(testRoot, 'minecraft', 'config', 'player.toml')
+    fs.writeFileSync(playerConfig, 'keep=1\n')
+
+    const updated = Buffer.from('new=2\n')
+    servedConfig = updated
+    const updatedHash = crypto.createHash('sha256').update(updated).digest('hex')
+    files = [
+      ...manifest.files,
+      { path: 'config/server.toml', url: 'https://cdn.test/config/server.toml', sha256: updatedHash, size: updated.length },
+    ]
+    const check = await checkPack('https://cdn.test/manifest.json', vi.fn())
+    expect(check.changedFiles).toBe(1)
+    expect(check.files.map((file) => file.path)).toEqual(['config/server.toml'])
+    await syncPack('https://cdn.test/manifest.json', vi.fn())
+    expect(fs.readFileSync(configPath, 'utf8')).toBe('new=2\n')
+
+    files = manifest.files
+    const removed = await syncPack('https://cdn.test/manifest.json', vi.fn())
+    expect(removed.removedFiles).toBe(1)
+    expect(fs.existsSync(configPath)).toBe(false)
+    expect(fs.readFileSync(playerConfig, 'utf8')).toBe('keep=1\n')
+  })
   it('removes only launcher-managed orphans and preserves player files', async () => {
     const data = path.join(testRoot, 'launcher-data')
     const mods = path.join(testRoot, 'minecraft', 'mods')
