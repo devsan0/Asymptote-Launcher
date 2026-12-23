@@ -1,3 +1,7 @@
+ВАЖНО для скачивание пользователю зайти в релизы и скачать setup
+
+
+
 Asymptote Launcher
 Лаунчер Windows 10/11 x64 для Minecraft с выбором версии и ядра (NeoForge, Forge, Fabric, Vanilla). Синхронизирует моды и конфиги с GitHub, докачивает изменённые файлы, проверяет SHA-256, обновляет сам себя через GitHub Releases.
 
@@ -29,3 +33,5 @@ npm install
 npm run dev:desktop
 npm run dist:win
 ```
+
+
