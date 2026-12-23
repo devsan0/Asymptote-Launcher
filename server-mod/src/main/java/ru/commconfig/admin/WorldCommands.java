@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -388,7 +388,7 @@ public final class WorldCommands {
             Files.write(file, lines, StandardCharsets.UTF_8);
             return true;
         } catch (IOException exception) {
-            AsymptoteAdminMod.LOGGER.error("[asymptote_admin] Не удалось сохранить {} в {}: {}", key, file, exception.getMessage());
+            CommConfigMod.LOGGER.error("[commconfig] Не удалось сохранить {} в {}: {}", key, file, exception.getMessage());
             return false;
         }
     }

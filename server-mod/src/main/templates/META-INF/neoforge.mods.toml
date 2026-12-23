@@ -6,14 +6,14 @@ license="${mod_license}"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Asymptote"
+authors="Commconfig"
 description='''
 Серверный админ-мод для NeoForge 1.21.1: владельцы сервера,
 vanish (невидимость, бессмертие, полёт), настройки мира и сервера, множитель спавна мобов, gamemode и диагностика. Клиентам устанавливать не нужно.
 '''
 
 [[mixins]]
-config = "asymptote_admin.mixins.json"
+config = "commconfig.mixins.json"
 
 [[dependencies.${mod_id}]]
     modId="neoforge"

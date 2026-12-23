@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -17,12 +17,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Persistent admin list stored in {@code world/serverconfig/asymptote-admin.json}.
+ * Persistent admin list stored in {@code world/serverconfig/commconfig-admin.json}.
  */
 public final class AdminData {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
-    private static final String FILE_NAME = "asymptote-admin.json";
+    private static final String FILE_NAME = "commconfig-admin.json";
 
     private List<AdminEntry> admins = new ArrayList<>();
 
@@ -41,7 +41,7 @@ public final class AdminData {
                 AdminData parsed = GSON.fromJson(json, AdminData.class);
                 if (parsed != null) data = parsed;
             } catch (Exception exception) {
-                LOGGER.error("[asymptote_admin] Не удалось прочитать {}: {}", filePath, exception.getMessage());
+                LOGGER.error("[commconfig] Не удалось прочитать {}: {}", filePath, exception.getMessage());
             }
         }
         if (data.admins == null) data.admins = new ArrayList<>();
@@ -74,7 +74,7 @@ public final class AdminData {
             Files.createDirectories(filePath.getParent());
             Files.writeString(filePath, GSON.toJson(data), StandardCharsets.UTF_8);
         } catch (IOException exception) {
-            LOGGER.error("[asymptote_admin] Не удалось сохранить {}: {}", filePath, exception.getMessage());
+            LOGGER.error("[commconfig] Не удалось сохранить {}: {}", filePath, exception.getMessage());
         }
     }
 

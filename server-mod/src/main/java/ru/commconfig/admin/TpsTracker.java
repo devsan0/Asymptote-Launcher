@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 

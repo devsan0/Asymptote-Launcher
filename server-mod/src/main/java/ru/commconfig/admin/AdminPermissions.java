@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;

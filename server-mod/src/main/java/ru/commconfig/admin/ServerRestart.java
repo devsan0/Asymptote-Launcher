@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
@@ -51,7 +51,7 @@ public final class ServerRestart {
             }
             server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Сервер перезапускается...")
                     .withStyle(ChatFormatting.GOLD), false);
-            AsymptoteAdminMod.LOGGER.info("[asymptote_admin] Перезапуск сервера по команде администратора.");
+            CommConfigMod.LOGGER.info("[commconfig] Перезапуск сервера по команде администратора.");
             server.halt(false);
             return 1;
         }
@@ -89,7 +89,7 @@ public final class ServerRestart {
             if (plan != null && plan.launch()) {
                 server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Сервер перезапускается...")
                         .withStyle(ChatFormatting.GOLD), false);
-                AsymptoteAdminMod.LOGGER.info("[asymptote_admin] Перезапуск сервера по команде администратора.");
+                CommConfigMod.LOGGER.info("[commconfig] Перезапуск сервера по команде администратора.");
                 server.halt(false);
             } else {
                 server.getPlayerList().broadcastSystemMessage(Component.literal("[Server] Не удалось запустить перезапуск сервера — перезапустите его вручную.")
@@ -122,7 +122,7 @@ public final class ServerRestart {
             if (isWindows()) {
                 String commandLine = windowsCommandLine(pid);
                 if (commandLine == null || commandLine.isBlank()) return null;
-                Path script = LAUNCHER_DIR.resolve("asymptote-restart.bat");
+                Path script = LAUNCHER_DIR.resolve("commconfig-restart.bat");
                 String content = "@echo off\r\n"
                         + "setlocal\r\n"
                         + "powershell -NoProfile -NonInteractive -Command \"Wait-Process -Id " + pid + " -ErrorAction SilentlyContinue\"\r\n"
@@ -142,12 +142,12 @@ public final class ServerRestart {
             sb.append("exec");
             for (String arg : argv) sb.append(' ').append(shellQuote(arg));
             sb.append('\n');
-            Path script = LAUNCHER_DIR.resolve("asymptote-restart.sh");
+            Path script = LAUNCHER_DIR.resolve("commconfig-restart.sh");
             Files.writeString(script, sb.toString(), StandardCharsets.UTF_8);
             script.toFile().setExecutable(true);
             return new RestartPlan(script, false);
         } catch (Exception exception) {
-            AsymptoteAdminMod.LOGGER.error("[asymptote_admin] Не удалось подготовить перезапуск сервера: {}", exception.toString());
+            CommConfigMod.LOGGER.error("[commconfig] Не удалось подготовить перезапуск сервера: {}", exception.toString());
             return null;
         }
     }
@@ -217,7 +217,7 @@ public final class ServerRestart {
                 builder.start();
                 return true;
             } catch (IOException exception) {
-                AsymptoteAdminMod.LOGGER.error("[asymptote_admin] Не удалось запустить {}: {}", script, exception.getMessage());
+                CommConfigMod.LOGGER.error("[commconfig] Не удалось запустить {}: {}", script, exception.getMessage());
                 return false;
             }
         }

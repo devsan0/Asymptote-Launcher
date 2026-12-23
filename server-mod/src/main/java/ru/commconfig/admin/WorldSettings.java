@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -11,11 +11,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * World-level settings of the mod, stored in {@code world/serverconfig/asymptote-settings.json}.
+ * World-level settings of the mod, stored in {@code world/serverconfig/commconfig-settings.json}.
  */
 public final class WorldSettings {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
-    private static final String FILE_NAME = "asymptote-settings.json";
+    private static final String FILE_NAME = "commconfig-settings.json";
     private static final double MIN_MOB_MULTIPLIER = 0.0D;
     private static final double MAX_MOB_MULTIPLIER = 10.0D;
 
@@ -35,7 +35,7 @@ public final class WorldSettings {
                     mobSpawnMultiplier = clampMobMultiplier(data.mobSpawnMultiplier);
                 }
             } catch (Exception exception) {
-                AsymptoteAdminMod.LOGGER.error("[asymptote_admin] Не удалось прочитать {}: {}", filePath, exception.getMessage());
+                CommConfigMod.LOGGER.error("[commconfig] Не удалось прочитать {}: {}", filePath, exception.getMessage());
             }
         }
     }
@@ -82,7 +82,7 @@ public final class WorldSettings {
             data.mobSpawnMultiplier = mobSpawnMultiplier;
             Files.writeString(path, GSON.toJson(data), StandardCharsets.UTF_8);
         } catch (IOException exception) {
-            AsymptoteAdminMod.LOGGER.error("[asymptote_admin] Не удалось сохранить {}: {}", path, exception.getMessage());
+            CommConfigMod.LOGGER.error("[commconfig] Не удалось сохранить {}: {}", path, exception.getMessage());
         }
     }
 

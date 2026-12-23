@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -147,7 +147,7 @@ public final class AdminCommands {
     private static int help(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         AdminRole role = AdminPermissions.roleOf(source);
-        source.sendSuccess(() -> Component.literal("Asymptote Admin — команды:").withStyle(ChatFormatting.GOLD), false);
+        source.sendSuccess(() -> Component.literal("commconfig — команды:").withStyle(ChatFormatting.GOLD), false);
         List<String> lines = new ArrayList<>();
         if (role != null) {
             lines.add("/as help — этот список");
@@ -155,7 +155,7 @@ public final class AdminCommands {
             lines.add("/as tps — TPS, MSPT и память сервера");
             lines.add("/as status — сложность, мобы, погода, время и другие настройки");
             lines.add("/as broadcast <текст> — объявление всем игрокам");
-            lines.add("/as vanish [ник] — скрыть себя (или игрока): невидимость для игроков, бессмертие, полёт; владельцы видят, чат/смерти/достижения/вход/выход — только им");
+            lines.add("/as vanish [ник] — скрыть себя (или игрока): невидимость для игроков, бессмертие, полёт; владельцы видят, чат/смерти/достижения/вход/выход — только им; при включении все видят «вышел с сервера», при выключении — «зашёл на сервер»");
             lines.add("/as gamemode <survival|creative|adventure|spectator> [ник] — сменить режим игры");
             lines.add("/as difficulty [peaceful|easy|normal|hard] — сложность мира");
             lines.add("/as mobs — состояние спавна мобов и множитель лимита");

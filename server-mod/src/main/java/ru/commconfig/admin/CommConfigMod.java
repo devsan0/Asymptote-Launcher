@@ -1,4 +1,4 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
@@ -9,16 +9,16 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 
-@Mod(AsymptoteAdminMod.MOD_ID)
-public final class AsymptoteAdminMod {
-    public static final String MOD_ID = "asymptote_admin";
+@Mod(CommConfigMod.MOD_ID)
+public final class CommConfigMod {
+    public static final String MOD_ID = "commconfig";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public AsymptoteAdminMod(IEventBus modEventBus, ModContainer modContainer) {
+    public CommConfigMod(IEventBus modEventBus, ModContainer modContainer) {
         NeoForge.EVENT_BUS.addListener(AdminCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(AdminCommands::onCommandEvent);
-        NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(AsymptoteAdminMod::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(CommConfigMod::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(CommConfigMod::onServerStopping);
         NeoForge.EVENT_BUS.addListener(TpsTracker::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerRestart::onServerTick);
         VanishManager.register();
@@ -29,7 +29,7 @@ public final class AsymptoteAdminMod {
         WorldSettings.load(event.getServer());
         TpsTracker.reset();
         ServerRestart.clear();
-        LOGGER.info("[asymptote_admin] Загружено владельцев: {}, множитель лимита мобов: x{}",
+        LOGGER.info("[commconfig] Загружено владельцев: {}, множитель лимита мобов: x{}",
                 AdminData.admins().size(), WorldSettings.formatMobMultiplier(WorldSettings.mobSpawnMultiplier()));
     }
 

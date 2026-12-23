@@ -1,6 +1,7 @@
-package ru.asymptote.admin;
+package ru.commconfig.admin;
 
 import com.mojang.datafixers.util.Pair;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
@@ -49,7 +50,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *     <li>the vanished player is invisible (tab list, entity) for regular players, owners still see them;</li>
  *     <li>mobs ignore them and they take no damage or knockback;</li>
  *     <li>they can fly without switching to creative mode;</li>
- *     <li>their chat, death, advancement, join and leave messages are delivered to owners only;</li>
+ *     <li>their chat, death, advancement and real join/leave messages are delivered to owners only;</li>
+ *     <li>toggling vanish announces a fake public leave/join line to all players and the console;</li>
  *     <li>the state survives a logout during the same server session.</li>
  * </ul>
  */
@@ -109,6 +111,7 @@ public final class VanishManager {
                 target.serverLevel().dimension(), target.getX(), target.getY(), target.getZ(),
                 target.getYRot(), target.getXRot()));
         hide(server, target);
+        broadcastPresence(server, target, "multiplayer.player.left");
         return true;
     }
 
@@ -122,6 +125,20 @@ public final class VanishManager {
         restoreFlight(target, wasPrivilegedMode ? false : previous.mayflyBefore);
         teleportBack(server, target, previous);
         show(server, target);
+        broadcastPresence(server, target, "multiplayer.player.joined");
+    }
+
+    /**
+     * Announces a fake vanilla leave/join line to every player and the console when vanish is toggled.
+     * Unlike the real join/leave messages of a vanished player these are intentionally public.
+     */
+    private static void broadcastPresence(MinecraftServer server, ServerPlayer target, String translationKey) {
+        if (server == null) return;
+        Component message = Component.translatable(translationKey, target.getDisplayName()).withStyle(ChatFormatting.YELLOW);
+        server.sendSystemMessage(message);
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            viewer.sendSystemMessage(message, false);
+        }
     }
 
     /**

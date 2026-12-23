@@ -1,4 +1,4 @@
-package ru.asymptote.admin.mixin;
+package ru.commconfig.admin.mixin;
 
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.world.entity.MobCategory;
@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import ru.asymptote.admin.WorldSettings;
+import ru.commconfig.admin.WorldSettings;
 
 /**
  * Applies the {@code /as mobs <множитель>} cap multiplier to the global per-category mob cap
@@ -30,7 +30,7 @@ public abstract class SpawnStateMixin {
     private LocalMobCapCalculator localMobCapCalculator;
 
     @Inject(method = "canSpawnForCategory", at = @At("HEAD"), cancellable = true)
-    private void asymptote$scaleMobCap(MobCategory category, ChunkPos chunkPos, CallbackInfoReturnable<Boolean> cir) {
+    private void commconfig$scaleMobCap(MobCategory category, ChunkPos chunkPos, CallbackInfoReturnable<Boolean> cir) {
         double multiplier = WorldSettings.mobSpawnMultiplier();
         if (multiplier == 1.0D) return;
         int vanillaCap = category.getMaxInstancesPerChunk() * this.spawnableChunkCount / (17 * 17);

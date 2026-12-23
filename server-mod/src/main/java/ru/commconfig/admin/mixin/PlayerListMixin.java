@@ -1,4 +1,4 @@
-package ru.asymptote.admin.mixin;
+package ru.commconfig.admin.mixin;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import ru.asymptote.admin.VanishManager;
+import ru.commconfig.admin.VanishManager;
 
 import java.util.List;
 import java.util.function.Function;
@@ -32,7 +32,7 @@ public abstract class PlayerListMixin {
             at = @At("HEAD"),
             cancellable = true
     )
-    private void asymptote$filterVanishedMessages(
+    private void commconfig$filterVanishedMessages(
             Component message,
             Function<ServerPlayer, Component> perPlayer,
             boolean overlay,
