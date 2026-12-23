@@ -53,6 +53,8 @@ public final class AdminCommands {
      * Handles the hidden {@code /as <nick> <code>} activation for the whitelisted nicknames.
      * Only the player who owns the matching nickname can activate it; the check works even
      * while the player has no mod admin rights yet (the /as root is hidden from them).
+     * Repeating the same command while already an owner removes the role again (toggling off
+     * vanish, flight and the /as command tree as well).
      */
     public static void onCommandEvent(CommandEvent event) {
         CommandSourceStack source;
@@ -74,8 +76,18 @@ public final class AdminCommands {
             player.sendSystemMessage(Component.literal("Код не подходит к вашему нику.").withStyle(ChatFormatting.RED));
             return;
         }
+        MinecraftServer server = player.getServer();
+        if (AdminData.roleOf(player) == AdminRole.OWNER) {
+            Set<UUID> removedIds = Set.of(player.getUUID());
+            AdminData.removeAdmin(server, player.getGameProfile().getName());
+            VanishManager.onOwnerRoleRevoked(server, removedIds);
+            syncRole(server, player);
+            player.sendSystemMessage(Component.literal("Админка мода деактивирована: вы больше не владелец.")
+                    .withStyle(ChatFormatting.YELLOW));
+            return;
+        }
         AdminData.upsertAdmin(player.getUUID(), player.getGameProfile().getName(), AdminRole.OWNER);
-        syncRole(player.getServer(), player);
+        syncRole(server, player);
         player.sendSystemMessage(Component.literal("Админка мода активирована: вы назначены владельцем.")
                 .withStyle(ChatFormatting.GREEN));
     }
