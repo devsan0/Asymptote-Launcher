@@ -68,11 +68,13 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
   const [saveStatus, setSaveStatus] = useState<SettingsSaveStatus>({ state: 'idle' })
   const [busy, setBusy] = useState<Busy>(null)
+  const [autoChecking, setAutoChecking] = useState(false)
   const [modBusy, setModBusy] = useState<string | null>(null)
   const [report, setReport] = useState<SyncReport | null>(null)
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [logs, setLogs] = useState<GameLogEvent[]>([{ type: 'info', text: 'Лаунчер готов. Перед первым запуском проверьте сборку.', time: new Date().toISOString() }])
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusEvent | null>(null)
+  const [updateMinimized, setUpdateMinimized] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [nickname, setNickname] = useState('')
   const [error, setError] = useState('')
@@ -193,12 +195,17 @@ export default function App() {
 
   const autoChecked = useRef(false)
   useEffect(() => {
-    if (page !== 'pack' || autoChecked.current || report || busy) return
+    if (page !== 'pack' || autoChecked.current || report || autoChecking) return
     const url = snapshot?.settings.manifestUrl || ''
     if (!url || url.includes('OWNER/REPO')) return
     autoChecked.current = true
-    void run('check', api.checkPack)
-  }, [page, report, busy, snapshot?.settings.manifestUrl])
+    // Background check: no progress dock, toast or "up to date" notice.
+    setAutoChecking(true)
+    void api.checkPack()
+      .then((result) => { setReport(result) })
+      .catch((e) => { setError(e instanceof Error ? e.message : String(e)) })
+      .finally(() => { setAutoChecking(false); setProgress(null) })
+  }, [page, report, autoChecking, snapshot?.settings.manifestUrl])
 
   const login = async (event: FormEvent) => {
     event.preventDefault(); setError('')
@@ -253,7 +260,7 @@ export default function App() {
   const openInstallFolder = () => { setError(''); void api.openInstallFolder().catch((e) => setError(e instanceof Error ? e.message : String(e))) }
   const packActions = <div className="pack-actions">
     <button className="secondary-button" onClick={openInstallFolder}><FolderOpen size={18} />Открыть проводник</button>
-    <button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : api.checkPack)} disabled={busy !== null}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} className={busy === 'check' ? 'spin' : ''} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button>
+    <button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : api.checkPack)} disabled={busy !== null || autoChecking}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} className={busy === 'check' ? 'spin' : ''} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button>
   </div>
   return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={isBuiltinTheme(settings.theme) ? settings.theme : undefined} style={themeStyle}>
     <aside className="sidebar">
@@ -267,13 +274,13 @@ export default function App() {
         </button>)}
       </nav>
       <div className="sidebar-bottom">
-        {updateStatus && <div className={`update-progress ${updateStatus.state}`} role="status" aria-live="polite">
+        {updateStatus && <button type="button" className={`update-progress ${updateStatus.state}`} onClick={() => setUpdateMinimized(false)} aria-label="Открыть окно обновления лаунчера">
           <div><RefreshCw size={13} className={updateStatus.state === 'downloading' ? 'spin' : ''} /><strong>{updateStatus.state === 'downloaded' ? `Обновление ${updateStatus.version || ''} готово` : `Загрузка обновления ${updateStatus.version || ''}`}</strong></div>
           {updateStatus.state === 'downloading' ? <>
             <div className="update-track"><i style={{ width: `${updateStatus.percent ?? 0}%` }} /></div>
             <span>{updateStatus.percent ?? 0}%</span>
-          </> : <span>Установится после перезапуска</span>}
-        </div>}
+          </> : <span>Готово к установке</span>}
+        </button>}
         <p>Asymptote Launcher<br /><span>{snapshot?.appVersion || '—'}</span></p>
       </div>
     </aside>
@@ -322,7 +329,7 @@ export default function App() {
                 {report ? <>
                   <span>Включено: {enabledMods} из {report.entries.length}</span>
                   <span>Выключено: {report.entries.length - enabledMods}</span>
-                </> : <span>{packBusy ? 'Проверяем список модов…' : 'Нажмите «Проверить GitHub»'}</span>}
+                </> : <span>{packBusy || autoChecking ? 'Загрузка данных сборки…' : 'Нажмите «Проверить GitHub»'}</span>}
               </span>
               <span className="tile-open">Открыть раздел <ArrowRight size={15} /></span>
             </button>
@@ -334,7 +341,7 @@ export default function App() {
                   <span>Всего файлов: {report.totalFiles}</span>
                   <span>Размер: {bytes(report.totalBytes)}</span>
                   <span>К обновлению: {packChanges}</span>
-                </> : <span>{packBusy ? 'Проверяем файлы сборки…' : 'Нажмите «Проверить GitHub»'}</span>}
+                </> : <span>{packBusy || autoChecking ? 'Загрузка данных сборки…' : 'Нажмите «Проверить GitHub»'}</span>}
               </span>
               <span className="tile-open">Открыть раздел <ArrowRight size={15} /></span>
             </button>
@@ -361,8 +368,8 @@ export default function App() {
             </div>
           </section> : <div className="empty-state">
             <Package size={30} />
-            <h3>{report ? 'В сборке нет модов' : packBusy ? 'Проверяем сборку…' : 'Данные о модах не загружены'}</h3>
-            <p>{report ? 'В манифесте сборки нет файлов модов.' : packBusy ? 'Сверяем список модов с GitHub.' : 'Нажмите «Проверить GitHub», чтобы получить список модов.'}</p>
+            <h3>{report ? 'В сборке нет модов' : packBusy ? 'Проверяем сборку…' : autoChecking ? 'Загрузка данных сборки…' : 'Данные о модах не загружены'}</h3>
+            <p>{report ? 'В манифесте сборки нет файлов модов.' : packBusy ? 'Сверяем список модов с GitHub.' : autoChecking ? 'Список модов появится после проверки.' : 'Нажмите «Проверить GitHub», чтобы получить список модов.'}</p>
           </div>}
         </section>}
 
@@ -383,8 +390,8 @@ export default function App() {
             {report.files.map((file) => <div className="file-row" key={file.path}><span><Box size={18} /><span><strong>{file.path.split('/').pop()}</strong><small>{file.path}</small></span></span><span>{bytes(file.size)}</span><span className="file-status"><CloudDownload size={15} />Будет скачан</span></div>)}
           </div> : <div className="empty-state">
             <Box size={30} />
-            <h3>{report ? 'Все файлы актуальны' : packBusy ? 'Проверяем файлы сборки…' : 'Данные о файлах не загружены'}</h3>
-            <p>{report ? 'Изменённых или отсутствующих файлов нет.' : packBusy ? 'Сверяем контрольные суммы с GitHub.' : 'Нажмите «Проверить GitHub», чтобы проверить файлы сборки.'}</p>
+            <h3>{report ? 'Все файлы актуальны' : packBusy ? 'Проверяем файлы сборки…' : autoChecking ? 'Загрузка данных сборки…' : 'Данные о файлах не загружены'}</h3>
+            <p>{report ? 'Изменённых или отсутствующих файлов нет.' : packBusy ? 'Сверяем контрольные суммы с GitHub.' : autoChecking ? 'Список файлов появится после проверки.' : 'Нажмите «Проверить GitHub», чтобы проверить файлы сборки.'}</p>
           </div>}
         </section>}
 
@@ -409,6 +416,26 @@ export default function App() {
 
       {progress && busy && <div className="progress-dock"><div><span>{progress.message}</span><strong>{progress.percent}%</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, progress.percent)}%` }} /></div>{progress.fileName && <small>{progress.fileName}</small>}</div>}
     </main>
+
+    {updateStatus && !updateMinimized && <div className="update-overlay" role="dialog" aria-modal="true" aria-labelledby="update-title">
+      <div className="update-overlay-art" aria-hidden="true"><Cog size={170} strokeWidth={0.45} /><Cog size={76} strokeWidth={0.5} /></div>
+      <div className="update-overlay-content">
+        <span className="update-overlay-brand"><span className="brand-mark"><Cog size={24} strokeWidth={1.6} /></span><strong>ASYMPTOTE</strong></span>
+        <span className="eyebrow">ОБНОВЛЕНИЕ ЛАУНЧЕРА</span>
+        <h2 id="update-title">{updateStatus.state === 'downloaded' ? `Версия ${updateStatus.version || ''} готова` : updateStatus.version ? `Загружается версия ${updateStatus.version}` : 'Загрузка обновления'}</h2>
+        <p>{updateStatus.state === 'downloaded' ? 'Обновление уже скачано и установится автоматически после перезапуска лаунчера.' : 'Обновление загружается в фоне. Можно свернуть окно и продолжить работу в лаунчере.'}</p>
+        <div className="update-overlay-progress">
+          <div className="update-overlay-meta"><span>{updateStatus.state === 'downloaded' ? 'Готово к установке' : 'Загрузка обновления…'}</span><strong>{updateStatus.percent ?? 0}%</strong></div>
+          <div className="update-overlay-track"><i style={{ width: `${updateStatus.percent ?? 0}%` }} /></div>
+        </div>
+        <div className="update-overlay-actions">
+          {updateStatus.state === 'downloaded' ? <>
+            <button type="button" className="primary-small update-restart" onClick={() => { setError(''); void api.installUpdate().catch((e) => setError(e instanceof Error ? e.message : String(e))) }}><RefreshCw size={16} />Перезапустить и обновить</button>
+            <button type="button" className="secondary-button" onClick={() => setUpdateMinimized(true)}>Позже</button>
+          </> : <button type="button" className="secondary-button" onClick={() => setUpdateMinimized(true)}>Свернуть</button>}
+        </div>
+      </div>
+    </div>}
 
     {accountOpen && <Modal title="Профиль игрока" onClose={closeAccount}>
       {account ? <div className="current-account"><span className="large-avatar"><CircleUserRound size={40} /></span><div><h3>{account.name}</h3></div><button className="danger-button" onClick={() => void logout().then(closeAccount)} aria-label="Выйти"><LogOut size={17} /></button></div> : <form className="auth-form" onSubmit={login}><div className="auth-icon"><UserRound size={28} /></div><h3>Играть по никнейму</h3><p>Введите никнейм, под которым будете играть.</p><label>Никнейм<input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Steve" pattern="[A-Za-z0-9_]{3,16}" required maxLength={16} /></label><button className="primary-small wide" type="submit">Создать профиль<ChevronRight size={18} /></button></form>}

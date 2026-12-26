@@ -6,7 +6,7 @@ import { getSettings, saveSettings, getAccount, saveOfflineAccount, clearAccount
 import { checkPack, syncPack, setModEnabled, PackCompatibilityError, type PackTarget } from './sync'
 import { isGameRunning, launchGame } from './game'
 import { memoryLimits } from './memory'
-import { promptPendingUpdateIfAny, setupAutoUpdater } from './updater'
+import { installPendingUpdate, setupAutoUpdater } from './updater'
 import { listLoaderVersions, listMinecraftVersions } from './versions'
 
 declare global {
@@ -99,7 +99,6 @@ app.whenReady().then(async () => {
     }
     await launchGame(settings)
     if (settings.closeOnLaunch) mainWindow?.hide()
-    promptPendingUpdateIfAny()
   })
   ipcMain.handle('launcher:open-folder', async () => {
     const modsDir = path.join(gameDir(), 'mods')
@@ -111,8 +110,9 @@ app.whenReady().then(async () => {
     if (!/^https:\/\//i.test(url)) throw new Error('Разрешены только HTTPS-ссылки.')
     return shell.openExternal(url)
   })
+  ipcMain.handle('launcher:install-update', () => installPendingUpdate())
   await createWindow()
-  setupAutoUpdater(() => isGameRunning(), (event) => globalThis.broadcastUpdateStatus?.(event))
+  setupAutoUpdater((event) => globalThis.broadcastUpdateStatus?.(event))
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void createWindow() })
 }).catch((error) => {
   dialog.showErrorBox('Ошибка запуска', error instanceof Error ? error.message : String(error))

@@ -18,6 +18,7 @@ const api: LauncherApi = {
   openInstallFolder: () => ipcRenderer.invoke('launcher:open-folder'),
   setModEnabled: (path: string, enabled: boolean) => ipcRenderer.invoke('launcher:set-mod-enabled', path, enabled),
   openExternal: (url: string) => ipcRenderer.invoke('launcher:open-external', url),
+  installUpdate: () => ipcRenderer.invoke('launcher:install-update'),
   listMinecraftVersions: () => ipcRenderer.invoke('launcher:list-minecraft-versions'),
   listLoaderVersions: (loader: LoaderKind, minecraftVersion: string) => ipcRenderer.invoke('launcher:list-loader-versions', loader, minecraftVersion),
   onProgress: (callback) => subscribe('launcher:progress', callback),

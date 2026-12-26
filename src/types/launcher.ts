@@ -138,6 +138,7 @@ export interface LauncherApi {
   openInstallFolder(): Promise<void>
   setModEnabled(path: string, enabled: boolean): Promise<void>
   openExternal(url: string): Promise<void>
+  installUpdate(): Promise<boolean>
   listMinecraftVersions(): Promise<MinecraftVersionInfo[]>
   listLoaderVersions(loader: LoaderKind, minecraftVersion: string): Promise<string[]>
   onProgress(callback: (event: ProgressEvent) => void): () => void
