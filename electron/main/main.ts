@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
-import type { LauncherSettings, ProgressEvent, GameLogEvent, LoaderKind } from '../../src/types/launcher'
+import type { LauncherSettings, ProgressEvent, GameLogEvent, LoaderKind, UpdateStatusEvent } from '../../src/types/launcher'
 import { getSettings, saveSettings, getAccount, saveOfflineAccount, clearAccount, gameDir, isPackConfigured } from './store'
 import { checkPack, syncPack, setModEnabled, PackCompatibilityError, type PackTarget } from './sync'
 import { isGameRunning, launchGame } from './game'
@@ -13,6 +13,7 @@ declare global {
   var broadcastProgress: ((event: ProgressEvent) => void) | undefined
   var broadcastLog: ((event: GameLogEvent) => void) | undefined
   var broadcastGameState: ((running: boolean) => void) | undefined
+  var broadcastUpdateStatus: ((event: UpdateStatusEvent) => void) | undefined
 }
 
 let mainWindow: BrowserWindow | null = null
@@ -20,6 +21,7 @@ const send = (channel: string, payload: unknown) => mainWindow?.webContents.send
 globalThis.broadcastProgress = (event) => send('launcher:progress', event)
 globalThis.broadcastLog = (event) => send('launcher:log', event)
 globalThis.broadcastGameState = (running) => send('launcher:game-state', running)
+globalThis.broadcastUpdateStatus = (event) => send('launcher:update-status', event)
 
 function snapshot() {
   const settings = getSettings()
@@ -110,7 +112,7 @@ app.whenReady().then(async () => {
     return shell.openExternal(url)
   })
   await createWindow()
-  setupAutoUpdater(() => isGameRunning())
+  setupAutoUpdater(() => isGameRunning(), (event) => globalThis.broadcastUpdateStatus?.(event))
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void createWindow() })
 }).catch((error) => {
   dialog.showErrorBox('Ошибка запуска', error instanceof Error ? error.message : String(error))

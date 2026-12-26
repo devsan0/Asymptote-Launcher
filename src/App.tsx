@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Box, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Box, ChevronRight, CircleUserRound, CloudDownload, Cog, FolderOpen, Gamepad2, LogOut, Package, Play, RefreshCw, ScrollText, Settings, Terminal, UserRound, X } from 'lucide-react'
 import Modal from './components/Modal'
 import SettingsPage, { type SettingsSaveStatus, type SettingsSection } from './components/SettingsPage'
 import type { VersionOption } from './components/VersionSelect'
@@ -7,10 +7,11 @@ import { LOADER_LABELS } from './lib/loaderLabels'
 import { resolveHeroImage } from './lib/gallery'
 import { buildThemeVars, findCustomTheme, isBuiltinTheme } from './lib/themeCatalog'
 import { mockLauncher } from './lib/mockLauncher'
-import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport } from './types/launcher'
+import type { Account, GameLogEvent, LauncherSettings, LauncherSnapshot, MinecraftVersionInfo, PackEntry, ProgressEvent, SyncReport, UpdateStatusEvent } from './types/launcher'
 
 const api = window.launcher || mockLauncher
 type Page = 'play' | 'pack' | 'logs' | 'settings'
+type PackSection = 'mods' | 'files'
 type Busy = 'check' | 'sync' | 'launch' | null
 
 const SETTINGS_SAVE_DELAY = 400
@@ -63,6 +64,7 @@ function sameSettings(a: LauncherSettings, b: LauncherSettings) {
 export default function App() {
   const [snapshot, setSnapshot] = useState<LauncherSnapshot | null>(null)
   const [page, setPage] = useState<Page>('play')
+  const [packSection, setPackSection] = useState<PackSection | null>(null)
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
   const [saveStatus, setSaveStatus] = useState<SettingsSaveStatus>({ state: 'idle' })
   const [busy, setBusy] = useState<Busy>(null)
@@ -70,6 +72,7 @@ export default function App() {
   const [report, setReport] = useState<SyncReport | null>(null)
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [logs, setLogs] = useState<GameLogEvent[]>([{ type: 'info', text: 'Лаунчер готов. Перед первым запуском проверьте сборку.', time: new Date().toISOString() }])
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatusEvent | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const [nickname, setNickname] = useState('')
   const [error, setError] = useState('')
@@ -87,7 +90,8 @@ export default function App() {
     const offProgress = api.onProgress(setProgress)
     const offLog = api.onLog((event) => setLogs((current) => [...current.slice(-399), event]))
     const offState = api.onGameState((running) => setSnapshot((current) => current ? { ...current, gameRunning: running } : current))
-    return () => { offProgress(); offLog(); offState() }
+    const offUpdate = api.onUpdateStatus(setUpdateStatus)
+    return () => { offProgress(); offLog(); offState(); offUpdate() }
   }, [])
 
   useEffect(() => {
@@ -243,6 +247,14 @@ export default function App() {
   ]
   const activeCustomTheme = findCustomTheme(settings.theme, settings.customThemes)
   const themeStyle = activeCustomTheme ? buildThemeVars(activeCustomTheme) as unknown as CSSProperties : undefined
+  const enabledMods = report ? report.entries.filter((entry) => entry.enabled).length : 0
+  const packChanges = report ? report.changedFiles + report.removedFiles : 0
+  const packBusy = busy === 'check' || busy === 'sync'
+  const openInstallFolder = () => { setError(''); void api.openInstallFolder().catch((e) => setError(e instanceof Error ? e.message : String(e))) }
+  const packActions = <div className="pack-actions">
+    <button className="secondary-button" onClick={openInstallFolder}><FolderOpen size={18} />Открыть проводник</button>
+    <button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : api.checkPack)} disabled={busy !== null}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} className={busy === 'check' ? 'spin' : ''} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button>
+  </div>
   return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={isBuiltinTheme(settings.theme) ? settings.theme : undefined} style={themeStyle}>
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('play')} aria-label="На главную">
@@ -250,11 +262,18 @@ export default function App() {
         <span><strong>ASYMPTOTE</strong><small>LAUNCHER · {snapshot.appVersion}</small></span>
       </button>
       <nav aria-label="Основная навигация">
-        {nav.map((item, index) => <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setPage(item.id); if (item.id === 'settings') setSettingsSection(null) }}>
+        {nav.map((item, index) => <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setPage(item.id); if (item.id === 'pack') setPackSection(null); if (item.id === 'settings') setSettingsSection(null) }}>
           <span className="nav-number">0{index + 1}</span><item.icon size={20} strokeWidth={1.7} /><span>{item.label}</span>{page === item.id && <ChevronRight size={16} className="nav-arrow" />}
         </button>)}
       </nav>
       <div className="sidebar-bottom">
+        {updateStatus && <div className={`update-progress ${updateStatus.state}`} role="status" aria-live="polite">
+          <div><RefreshCw size={13} className={updateStatus.state === 'downloading' ? 'spin' : ''} /><strong>{updateStatus.state === 'downloaded' ? `Обновление ${updateStatus.version || ''} готово` : `Загрузка обновления ${updateStatus.version || ''}`}</strong></div>
+          {updateStatus.state === 'downloading' ? <>
+            <div className="update-track"><i style={{ width: `${updateStatus.percent ?? 0}%` }} /></div>
+            <span>{updateStatus.percent ?? 0}%</span>
+          </> : <span>Установится после перезапуска</span>}
+        </div>}
         <p>Asymptote Launcher<br /><span>{snapshot?.appVersion || '—'}</span></p>
       </div>
     </aside>
@@ -290,17 +309,49 @@ export default function App() {
           </div>
         </section>}
 
-        {page === 'pack' && <section className="content-page">
-          <div className="section-heading"><div><span className="eyebrow">ЦЕЛОСТНОСТЬ СБОРКИ</span><h1>Моды и файлы</h1></div><div className="pack-actions"><button className="secondary-button" onClick={() => { setError(''); void api.openInstallFolder().catch((e) => setError(e instanceof Error ? e.message : String(e))) }}><FolderOpen size={18} />Открыть проводник</button><button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : api.checkPack)} disabled={busy !== null}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button></div></div>
+        {page === 'pack' && packSection === null && <section className="content-page">
+          <div className="section-heading"><div><span className="eyebrow">ЦЕЛОСТНОСТЬ СБОРКИ</span><h1>Сборка</h1></div>{packActions}</div>
           <div className="pack-summary">
             <div><small>ВЕРСИЯ СБОРКИ</small><strong>{report?.packVersion || '—'}</strong></div><div><small>ВСЕГО ФАЙЛОВ</small><strong>{report?.totalFiles || '—'}</strong></div><div><small>ОБЩИЙ РАЗМЕР</small><strong>{report ? bytes(report.totalBytes) : '—'}</strong></div><div><small>ИЗМЕНЕНО</small><strong className={report?.changedFiles ? 'accent-text' : ''}>{report?.changedFiles ?? '—'}</strong></div>
           </div>
-          <div className="file-table">
-            <div className="file-row file-head"><span>ФАЙЛ</span><span>РАЗМЕР</span><span>СТАТУС</span></div>
-            {report?.files.map((file) => <div className="file-row" key={file.path}><span><Box size={18} /><span><strong>{file.path.split('/').pop()}</strong><small>{file.path}</small></span></span><span>{bytes(file.size)}</span><span className="file-status"><CloudDownload size={15} />Будет скачан</span></div>)}
+          <div className="settings-tiles pack-tiles">
+            <button type="button" className="settings-tile" onClick={() => setPackSection('mods')}>
+              <span className="tile-head"><span className="tile-number">01</span><span className="tile-icon"><Package size={22} strokeWidth={1.6} /></span></span>
+              <span className="tile-title">Моды</span>
+              <span className="tile-summary">
+                {report ? <>
+                  <span>Включено: {enabledMods} из {report.entries.length}</span>
+                  <span>Выключено: {report.entries.length - enabledMods}</span>
+                </> : <span>{packBusy ? 'Проверяем список модов…' : 'Нажмите «Проверить GitHub»'}</span>}
+              </span>
+              <span className="tile-open">Открыть раздел <ArrowRight size={15} /></span>
+            </button>
+            <button type="button" className="settings-tile" onClick={() => setPackSection('files')}>
+              <span className="tile-head"><span className="tile-number">02</span><span className="tile-icon"><Box size={22} strokeWidth={1.6} /></span></span>
+              <span className="tile-title">Файлы</span>
+              <span className="tile-summary">
+                {report ? <>
+                  <span>Всего файлов: {report.totalFiles}</span>
+                  <span>Размер: {bytes(report.totalBytes)}</span>
+                  <span>К обновлению: {packChanges}</span>
+                </> : <span>{packBusy ? 'Проверяем файлы сборки…' : 'Нажмите «Проверить GitHub»'}</span>}
+              </span>
+              <span className="tile-open">Открыть раздел <ArrowRight size={15} /></span>
+            </button>
           </div>
-          {report && report.entries.length > 0 && <section className="mods-section">
-            <div className="mods-heading"><h2>Моды</h2><span>{report.entries.filter((entry) => entry.enabled).length} из {report.entries.length} включено</span></div>
+        </section>}
+
+        {page === 'pack' && packSection === 'mods' && <section className="content-page">
+          <div className="section-heading settings-heading">
+            <div>
+              <button type="button" className="back-button" onClick={() => setPackSection(null)}><ArrowLeft size={16} />К сборке</button>
+              <span className="eyebrow">СБОРКА · РАЗДЕЛ 01</span>
+              <h1>Моды</h1>
+            </div>
+            {packActions}
+          </div>
+          {report && report.entries.length > 0 ? <section className="mods-section mods-section-page">
+            <div className="mods-heading"><h2>Список модов</h2><span>{enabledMods} из {report.entries.length} включено</span></div>
             <div className="mod-list">
               {report.entries.map((entry) => <div className="mod-row" key={entry.path}>
                 <span><Package size={17} /><span><strong>{entry.name}</strong><small>{entry.path}</small></span></span>
@@ -308,7 +359,33 @@ export default function App() {
                 <label className="mod-toggle"><span>{entry.enabled ? 'Включён' : 'Выключен'}</span><input type="checkbox" checked={entry.enabled} disabled={modBusy !== null} aria-label={`${entry.name}: ${entry.enabled ? 'включён' : 'выключен'}`} onChange={(e) => void toggleMod(entry, e.target.checked)} /></label>
               </div>)}
             </div>
-          </section>}
+          </section> : <div className="empty-state">
+            <Package size={30} />
+            <h3>{report ? 'В сборке нет модов' : packBusy ? 'Проверяем сборку…' : 'Данные о модах не загружены'}</h3>
+            <p>{report ? 'В манифесте сборки нет файлов модов.' : packBusy ? 'Сверяем список модов с GitHub.' : 'Нажмите «Проверить GitHub», чтобы получить список модов.'}</p>
+          </div>}
+        </section>}
+
+        {page === 'pack' && packSection === 'files' && <section className="content-page">
+          <div className="section-heading settings-heading">
+            <div>
+              <button type="button" className="back-button" onClick={() => setPackSection(null)}><ArrowLeft size={16} />К сборке</button>
+              <span className="eyebrow">СБОРКА · РАЗДЕЛ 02</span>
+              <h1>Файлы</h1>
+            </div>
+            {packActions}
+          </div>
+          <div className="pack-summary">
+            <div><small>ВЕРСИЯ СБОРКИ</small><strong>{report?.packVersion || '—'}</strong></div><div><small>ВСЕГО ФАЙЛОВ</small><strong>{report?.totalFiles || '—'}</strong></div><div><small>ОБЩИЙ РАЗМЕР</small><strong>{report ? bytes(report.totalBytes) : '—'}</strong></div><div><small>ИЗМЕНЕНО</small><strong className={report?.changedFiles ? 'accent-text' : ''}>{report?.changedFiles ?? '—'}</strong></div>
+          </div>
+          {report && report.files.length > 0 ? <div className="file-table">
+            <div className="file-row file-head"><span>ФАЙЛ</span><span>РАЗМЕР</span><span>СТАТУС</span></div>
+            {report.files.map((file) => <div className="file-row" key={file.path}><span><Box size={18} /><span><strong>{file.path.split('/').pop()}</strong><small>{file.path}</small></span></span><span>{bytes(file.size)}</span><span className="file-status"><CloudDownload size={15} />Будет скачан</span></div>)}
+          </div> : <div className="empty-state">
+            <Box size={30} />
+            <h3>{report ? 'Все файлы актуальны' : packBusy ? 'Проверяем файлы сборки…' : 'Данные о файлах не загружены'}</h3>
+            <p>{report ? 'Изменённых или отсутствующих файлов нет.' : packBusy ? 'Сверяем контрольные суммы с GitHub.' : 'Нажмите «Проверить GitHub», чтобы проверить файлы сборки.'}</p>
+          </div>}
         </section>}
 
         {page === 'logs' && <section className="content-page">

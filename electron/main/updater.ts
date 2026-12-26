@@ -1,10 +1,12 @@
 import { app, dialog } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
+import type { UpdateStatusEvent } from '../../src/types/launcher'
 
 let started = false
 let pending: UpdateInfo | null = null
 let prompting = false
 let isBusy: () => boolean = () => false
+let availableVersion: string | undefined
 
 async function promptPendingUpdate() {
   if (!pending || prompting || isBusy()) return
@@ -37,7 +39,7 @@ export function promptPendingUpdateIfAny() {
   void promptPendingUpdate()
 }
 
-export function setupAutoUpdater(busy: () => boolean) {
+export function setupAutoUpdater(busy: () => boolean, emitStatus: (event: UpdateStatusEvent) => void) {
   // Portable builds unpack into a temporary folder, so the NSIS updater
   // cannot replace them. Only installed builds update themselves.
   if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return
@@ -52,7 +54,18 @@ export function setupAutoUpdater(busy: () => boolean) {
     console.warn('[updater]', error instanceof Error ? error.message : String(error))
   })
 
+  autoUpdater.on('update-available', (info) => {
+    availableVersion = info.version
+    emitStatus({ state: 'downloading', version: info.version, percent: 0 })
+  })
+
+  autoUpdater.on('download-progress', (progress) => {
+    emitStatus({ state: 'downloading', version: availableVersion, percent: Math.max(0, Math.min(100, Math.round(progress.percent))) })
+  })
+
   autoUpdater.on('update-downloaded', (info) => {
+    availableVersion = info.version
+    emitStatus({ state: 'downloaded', version: info.version, percent: 100 })
     pending = info
     void promptPendingUpdate()
   })

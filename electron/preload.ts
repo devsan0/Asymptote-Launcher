@@ -23,6 +23,7 @@ const api: LauncherApi = {
   onProgress: (callback) => subscribe('launcher:progress', callback),
   onLog: (callback) => subscribe('launcher:log', callback),
   onGameState: (callback) => subscribe('launcher:game-state', callback),
+  onUpdateStatus: (callback) => subscribe('launcher:update-status', callback),
 }
 
 contextBridge.exposeInMainWorld('launcher', api)

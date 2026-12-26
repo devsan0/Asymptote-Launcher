@@ -121,6 +121,12 @@ export interface GameLogEvent {
   time: string
 }
 
+export interface UpdateStatusEvent {
+  state: 'downloading' | 'downloaded'
+  version?: string
+  percent?: number
+}
+
 export interface LauncherApi {
   getSnapshot(): Promise<LauncherSnapshot>
   saveSettings(settings: LauncherSettings): Promise<LauncherSnapshot>
@@ -137,4 +143,5 @@ export interface LauncherApi {
   onProgress(callback: (event: ProgressEvent) => void): () => void
   onLog(callback: (event: GameLogEvent) => void): () => void
   onGameState(callback: (running: boolean) => void): () => void
+  onUpdateStatus(callback: (event: UpdateStatusEvent) => void): () => void
 }
