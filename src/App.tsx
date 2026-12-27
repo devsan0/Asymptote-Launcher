@@ -28,6 +28,13 @@ function bytes(value: number) {
   return `${(value / 1024 / 1024).toFixed(value > 100_000_000 ? 0 : 1)} МБ`
 }
 
+/** Runs a pack check and silently cleans up unlisted mods when no downloads are needed. */
+async function checkAndCleanPack(): Promise<SyncReport> {
+  const result = await api.checkPack()
+  if (result.changedFiles === 0 && result.removedFiles > 0) return api.syncPack()
+  return result
+}
+
 function sameSettings(a: LauncherSettings, b: LauncherSettings) {
   return a.serverName === b.serverName
     && a.serverAddress === b.serverAddress
@@ -195,17 +202,17 @@ export default function App() {
 
   const autoChecked = useRef(false)
   useEffect(() => {
-    if (page !== 'pack' || autoChecked.current || report || autoChecking) return
+    if (autoChecked.current || report || autoChecking) return
     const url = snapshot?.settings.manifestUrl || ''
     if (!url || url.includes('OWNER/REPO')) return
     autoChecked.current = true
-    // Background check: no progress dock, toast or "up to date" notice.
+    // Startup background check: runs on any page, without progress dock, toast or "up to date" notice.
     setAutoChecking(true)
-    void api.checkPack()
+    void checkAndCleanPack()
       .then((result) => { setReport(result) })
-      .catch((e) => { setError(e instanceof Error ? e.message : String(e)) })
+      .catch(() => { /* silent background check */ })
       .finally(() => { setAutoChecking(false); setProgress(null) })
-  }, [page, report, autoChecking, snapshot?.settings.manifestUrl])
+  }, [report, autoChecking, snapshot?.settings.manifestUrl])
 
   const login = async (event: FormEvent) => {
     event.preventDefault(); setError('')
@@ -260,7 +267,7 @@ export default function App() {
   const openInstallFolder = () => { setError(''); void api.openInstallFolder().catch((e) => setError(e instanceof Error ? e.message : String(e))) }
   const packActions = <div className="pack-actions">
     <button className="secondary-button" onClick={openInstallFolder}><FolderOpen size={18} />Открыть проводник</button>
-    <button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : api.checkPack)} disabled={busy !== null || autoChecking}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} className={busy === 'check' ? 'spin' : ''} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button>
+    <button className="primary-small" onClick={() => void run(report?.status === 'updates' ? 'sync' : 'check', report?.status === 'updates' ? api.syncPack : checkAndCleanPack)} disabled={busy !== null || autoChecking}>{report?.status === 'updates' ? <CloudDownload size={18} /> : <RefreshCw size={18} className={busy === 'check' ? 'spin' : ''} />}{report?.status === 'updates' ? 'Обновить сейчас' : 'Проверить GitHub'}</button>
   </div>
   return <div className={settings.uiAnimations ? 'launcher-shell' : 'launcher-shell no-motion'} data-theme={isBuiltinTheme(settings.theme) ? settings.theme : undefined} style={themeStyle}>
     <aside className="sidebar">
@@ -307,7 +314,7 @@ export default function App() {
                 {busy === 'launch' ? <RefreshCw className="spin" size={22} /> : <Play size={22} fill="currentColor" />}
                 <span>{snapshot.gameRunning ? 'В ИГРЕ' : busy === 'launch' ? 'ПОДГОТОВКА' : 'ИГРАТЬ'}</span>
               </button>
-              <button className="secondary-button" onClick={() => void run('check', api.checkPack)} disabled={busy !== null}><RefreshCw size={17} className={busy === 'check' ? 'spin' : ''} />Проверить обновления</button>
+              <button className="secondary-button" onClick={() => void run('check', checkAndCleanPack)} disabled={busy !== null}><RefreshCw size={17} className={busy === 'check' ? 'spin' : ''} />Проверить обновления</button>
             </div>
             <div className="hero-meta">
               <span>MINECRAFT<strong>{settings.minecraftVersion}</strong></span>
