@@ -97,7 +97,7 @@ function progress(phase: ProgressEvent['phase'], message: string, percent: numbe
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const mockLauncher: LauncherApi = {
-  async getSnapshot() { return { settings, account, appVersion: '1.2.10', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
+  async getSnapshot() { return { settings, account, appVersion: '1.2.11', gameRunning: running, installDir: 'Доступно в desktop-версии', totalMemoryGb: 16, maxMemoryGb: 16 } },
   async saveSettings(next) {
     const saved = normalizeSettings({ ...next, memoryGb: Math.min(16, Math.max(2, next.memoryGb)) })
     try { localStorage.setItem('mc-settings', JSON.stringify(saved)) } catch { throw new Error('Не удалось сохранить настройки: в хранилище браузера не хватает места для картинок галереи.') }

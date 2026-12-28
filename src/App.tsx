@@ -28,7 +28,7 @@ function bytes(value: number) {
   return `${(value / 1024 / 1024).toFixed(value > 100_000_000 ? 0 : 1)} МБ`
 }
 
-/** Runs a pack check and silently cleans up unlisted mods when no downloads are needed. */
+/** Runs a pack check and silently removes orphaned launcher-managed files when no downloads are needed. */
 async function checkAndCleanPack(): Promise<SyncReport> {
   const result = await api.checkPack()
   if (result.changedFiles === 0 && result.removedFiles > 0) return api.syncPack()

@@ -157,38 +157,6 @@ async function orphanedFiles(manifest: PackManifest) {
   return Object.keys(readState().files).filter((file) => !expected.has(file))
 }
 
-/** Mod jars on disk that are not part of the current manifest. */
-async function unlistedMods(manifest: PackManifest): Promise<string[]> {
-  const expected = new Set(
-    manifest.files
-      .filter((file) => file.path.startsWith('mods/') && /\.jar$/i.test(file.path))
-      .map((file) => file.path.toLowerCase()),
-  )
-  let entries: fs.Dirent[]
-  try {
-    entries = await fs.promises.readdir(path.join(gameDir(), 'mods'), { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const result: string[] = []
-  for (const entry of entries) {
-    if (!entry.isFile()) continue
-    const lower = entry.name.toLowerCase()
-    let baseName = ''
-    if (lower.endsWith('.jar')) baseName = entry.name
-    else if (lower.endsWith(`.jar${DISABLED_SUFFIX}`)) baseName = entry.name.slice(0, -DISABLED_SUFFIX.length)
-    else continue
-    if (!expected.has(`mods/${baseName}`.toLowerCase())) result.push(`mods/${entry.name}`)
-  }
-  return result.sort()
-}
-
-async function cleanupPlan(manifest: PackManifest) {
-  const managedOrphans = await orphanedFiles(manifest)
-  const extraMods = await unlistedMods(manifest)
-  return { managedOrphans, extraMods, count: new Set([...managedOrphans, ...extraMods]).size }
-}
-
 export async function checkPack(url: string, emit: Emit, target?: PackTarget): Promise<SyncReport> {
   emit({ phase: 'manifest', message: 'Проверяем манифест GitHub…', current: 0, total: 1 })
   const manifest = await fetchManifest(url)
@@ -200,7 +168,7 @@ export async function checkPack(url: string, emit: Emit, target?: PackTarget): P
     if (await needsUpdate(file)) changed.push(file)
     emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: index + 1, total: manifest.files.length, fileName: path.basename(file.path) })
   }
-  const removed = (await cleanupPlan(manifest)).count
+  const removed = (await orphanedFiles(manifest)).length
   return report(manifest, changed, removed, changed.length || removed ? 'updates' : 'current')
 }
 
@@ -260,17 +228,14 @@ export async function syncPack(url: string, emit: Emit, target?: PackTarget): Pr
   const state = readState()
   const nextFiles: Record<string, string> = {}
   for (const file of manifest.files) nextFiles[file.path] = file.sha256
-  const plan = await cleanupPlan(manifest)
-  for (const relative of plan.managedOrphans) {
+  const removed = await orphanedFiles(manifest)
+  for (const relative of removed) {
     if (state.files[relative]) {
       await fs.promises.rm(localPath(relative), { force: true })
       await fs.promises.rm(`${localPath(relative)}${DISABLED_SUFFIX}`, { force: true })
     }
   }
-  for (const relative of plan.extraMods) {
-    await fs.promises.rm(localPath(relative), { force: true })
-  }
   await fs.promises.writeFile(statePath(), JSON.stringify({ files: nextFiles } satisfies ManagedState, null, 2), { mode: 0o600 })
   emit({ phase: 'verify', message: 'Сборка синхронизирована', current: 1, total: 1 })
-  return report(manifest, changed, plan.count, 'synced')
+  return report(manifest, changed, removed.length, 'synced')
 }
