@@ -35,7 +35,7 @@ function packUrl() {
 }
 
 function packTarget(settings: LauncherSettings): PackTarget {
-  return { minecraftVersion: settings.minecraftVersion, loader: settings.loader }
+  return { minecraftVersion: settings.minecraftVersion, loader: settings.loader, downloadMods: settings.downloadMods !== false }
 }
 
 function emitProgress(event: Omit<ProgressEvent, 'percent'> & { percent?: number }) {

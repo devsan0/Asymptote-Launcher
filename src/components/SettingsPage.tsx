@@ -5,7 +5,8 @@ import { LOADER_LABELS } from '../lib/loaderLabels'
 import { galleryImages, heroImageName, prepareGalleryImage } from '../lib/gallery'
 import { createCustomImageId, DEFAULT_HERO_IMAGE, MAX_CUSTOM_GALLERY } from '../lib/galleryCatalog'
 import { BUILTIN_THEMES, buildThemeVars, createCustomTheme, DEFAULT_THEME, MAX_CUSTOM_THEMES, MAX_THEME_NAME, themeLabel, themePalette } from '../lib/themeCatalog'
-import type { CustomGalleryImage, CustomTheme, CustomThemeId, LauncherSettings, LauncherTheme, LoaderKind } from '../types/launcher'
+import { createVersionPreset, findActiveVersionPreset, MAX_VERSION_PRESETS, MAX_VERSION_PRESET_NAME } from '../lib/versionPresets'
+import type { CustomGalleryImage, CustomTheme, CustomThemeId, LauncherSettings, LauncherTheme, LoaderKind, VersionPreset } from '../types/launcher'
 
 export type SettingsSection = 'server' | 'game' | 'launch' | 'customize'
 
@@ -52,11 +53,16 @@ function hostOf(url: string) {
 function sectionSummary(id: SettingsSection, draft: LauncherSettings): string[] {
   switch (id) {
     case 'server':
-      return [draft.serverName.trim() || 'Asymptote', draft.serverAddress.trim() || hostOf(draft.manifestUrl)]
+      return [
+        draft.serverName.trim() || 'Asymptote',
+        draft.serverAddress.trim() || hostOf(draft.manifestUrl),
+        draft.downloadMods ? 'Моды из репозитория · вкл' : 'Моды из репозитория · выкл',
+      ]
     case 'game':
       return [
         `Minecraft ${draft.minecraftVersion}`,
         `${LOADER_LABELS[draft.loader]}${draft.loaderVersion ? ` ${draft.loaderVersion}` : draft.loader === 'vanilla' ? '' : ' · авто'}`,
+        draft.versionPresets.length ? `Наборы версий · ${draft.versionPresets.length}` : 'Наборы версий · нет',
       ]
     case 'launch':
       return [`${draft.memoryGb} ГБ оперативной памяти`, draft.autoConnect ? 'Автовход на сервер' : 'Автовход выключен']
@@ -144,6 +150,8 @@ export default function SettingsPage({
   const activeCustomTheme = draft.customThemes.find((theme) => theme.id === draft.theme)
   const customThemeLimitReached = draft.customThemes.length >= MAX_CUSTOM_THEMES
   const themePreviewVars = activeCustomTheme ? buildThemeVars(activeCustomTheme) as unknown as CSSProperties : undefined
+  const activePreset = findActiveVersionPreset(draft.versionPresets, draft)
+  const presetLimitReached = draft.versionPresets.length >= MAX_VERSION_PRESETS
 
   const loaderLabel = LOADER_LABELS[draft.loader]
   const current = section ? SECTIONS.find((item) => item.id === section) || null : null
@@ -173,6 +181,36 @@ export default function SettingsPage({
       ...currentDraft,
       customThemes: currentDraft.customThemes.filter((theme) => theme.id !== id),
       theme: currentDraft.theme === id ? DEFAULT_THEME : currentDraft.theme,
+    }))
+  }
+
+  const addVersionPreset = () => {
+    onChange((currentDraft) => {
+      const created = createVersionPreset(currentDraft, currentDraft.versionPresets)
+      return created ? { ...currentDraft, versionPresets: [...currentDraft.versionPresets, created] } : currentDraft
+    })
+  }
+
+  const applyVersionPreset = (preset: VersionPreset) => {
+    onChange((currentDraft) => ({
+      ...currentDraft,
+      minecraftVersion: preset.minecraftVersion,
+      loader: preset.loader,
+      loaderVersion: preset.loaderVersion,
+    }))
+  }
+
+  const renameVersionPreset = (id: string, name: string) => {
+    onChange((currentDraft) => ({
+      ...currentDraft,
+      versionPresets: currentDraft.versionPresets.map((preset) => preset.id === id ? { ...preset, name } : preset),
+    }))
+  }
+
+  const removeVersionPreset = (id: string) => {
+    onChange((currentDraft) => ({
+      ...currentDraft,
+      versionPresets: currentDraft.versionPresets.filter((preset) => preset.id !== id),
     }))
   }
 
@@ -273,13 +311,79 @@ export default function SettingsPage({
         <label>Название сервера<input value={draft.serverName} onChange={(e) => onChange({ ...draft, serverName: e.target.value })} required /></label>
         <label>Адрес сервера<input value={draft.serverAddress} onChange={(e) => onChange({ ...draft, serverAddress: e.target.value })} placeholder="play.server.ru:25565" /></label>
         <label className="full">URL raw manifest.json<input value={draft.manifestUrl} onChange={(e) => onChange({ ...draft, manifestUrl: e.target.value })} type="url" required /></label>
+        <label className="toggle-row full">
+          <span><strong>Скачивать моды из репозитория</strong><small>Если выключено, лаунчер будет скачивать только конфиги и не будет трогать папку mods — можно ставить свои моды. По умолчанию включено.</small></span>
+          <input type="checkbox" checked={draft.downloadMods} onChange={(e) => onChange({ ...draft, downloadMods: e.target.checked })} />
+        </label>
       </div>}
 
-      {section === 'game' && <div className="form-grid">
-        <label>Minecraft<VersionSelect value={draft.minecraftVersion} options={minecraftOptions} onChange={(value) => onChange({ ...draft, minecraftVersion: value, loaderVersion: '' })} loading={minecraftLoading} ariaLabel="Версия Minecraft" emptyText="Не удалось загрузить список версий" /></label>
-        <label>Ядро<VersionSelect value={draft.loader} options={loaderOptions} onChange={(value) => onChange({ ...draft, loader: value as LoaderKind, loaderVersion: '' })} ariaLabel="Ядро игры" /></label>
-        {draft.loader !== 'vanilla' && <label>Версия {loaderLabel}<VersionSelect value={draft.loaderVersion} options={loaderVersionOptions} onChange={(value) => onChange({ ...draft, loaderVersion: value })} loading={loaderLoading} ariaLabel={`Версия ${loaderLabel}`} emptyText={`Нет версий ${loaderLabel} для ${draft.minecraftVersion}`} /></label>}
-      </div>}
+      {section === 'game' && <>
+        <div className="form-grid">
+          <label>Minecraft<VersionSelect value={draft.minecraftVersion} options={minecraftOptions} onChange={(value) => onChange({ ...draft, minecraftVersion: value, loaderVersion: '' })} loading={minecraftLoading} ariaLabel="Версия Minecraft" emptyText="Не удалось загрузить список версий" /></label>
+          <label>Ядро<VersionSelect value={draft.loader} options={loaderOptions} onChange={(value) => onChange({ ...draft, loader: value as LoaderKind, loaderVersion: '' })} ariaLabel="Ядро игры" /></label>
+          {draft.loader !== 'vanilla' && <label>Версия {loaderLabel}<VersionSelect value={draft.loaderVersion} options={loaderVersionOptions} onChange={(value) => onChange({ ...draft, loaderVersion: value })} loading={loaderLoading} ariaLabel={`Версия ${loaderLabel}`} emptyText={`Нет версий ${loaderLabel} для ${draft.minecraftVersion}`} /></label>}
+        </div>
+
+        <div className="preset-field">
+          <div className="preset-head">
+            <div>
+              <span className="field-label">Наборы версий</span>
+              <small className="preset-note">Сохраняйте комбинации Minecraft и ядра и переключайтесь между ними одним кликом.</small>
+            </div>
+          </div>
+          <div className="theme-picker preset-picker" role="group" aria-label="Наборы версий">
+            {draft.versionPresets.map((preset) => {
+              const selected = activePreset?.id === preset.id
+              return <button
+                key={preset.id}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? 'theme-option preset-option selected' : 'theme-option preset-option'}
+                onClick={() => applyVersionPreset(preset)}
+              >
+                <span className="preset-option-title">
+                  <strong>{preset.name}</strong>
+                  <small>Minecraft {preset.minecraftVersion} · {LOADER_LABELS[preset.loader]}{preset.loaderVersion ? ` ${preset.loaderVersion}` : preset.loader === 'vanilla' ? '' : ' · авто'}</small>
+                </span>
+                <span className="preset-option-tail">{selected && <Check size={15} />}</span>
+              </button>
+            })}
+            <button
+              type="button"
+              className="theme-option theme-create"
+              onClick={addVersionPreset}
+              disabled={presetLimitReached || Boolean(activePreset)}
+              aria-label="Создать набор версий"
+              title={presetLimitReached ? `Достигнут лимит: ${MAX_VERSION_PRESETS} наборов` : activePreset ? 'Текущие версии уже сохранены в наборе' : 'Сохранить текущие версии как набор'}
+            >
+              <span className="theme-create-art" aria-hidden="true"><Plus size={22} /></span>
+              <span className="theme-option-label"><strong>Создать набор</strong></span>
+            </button>
+          </div>
+          {presetLimitReached && <p className="theme-limit">Достигнут лимит наборов: {MAX_VERSION_PRESETS}.</p>}
+        </div>
+
+        {activePreset && <div className="theme-builder preset-builder">
+          <div className="theme-builder-head">
+            <div className="theme-builder-copy">
+              <span className="field-label">Настройка набора</span>
+              <small className="theme-builder-note">Переименуйте набор или удалите его. Чтобы изменить версии набора, выберите нужные версии выше и создайте новый набор.</small>
+            </div>
+            <button type="button" className="theme-delete" onClick={() => removeVersionPreset(activePreset.id)}>
+              <Trash2 size={14} />Удалить набор
+            </button>
+          </div>
+          <label className="theme-name-field">
+            Название набора
+            <input
+              value={activePreset.name}
+              maxLength={MAX_VERSION_PRESET_NAME}
+              placeholder="Мой набор"
+              onChange={(e) => renameVersionPreset(activePreset.id, e.target.value)}
+            />
+          </label>
+        </div>}
+      </>}
 
       {section === 'launch' && <div className="form-grid">
         <label className="full">Оперативная память: {draft.memoryGb} ГБ<input type="range" min="2" max={maxMemoryGb} step="1" value={Math.min(draft.memoryGb, maxMemoryGb)} onChange={(e) => onChange({ ...draft, memoryGb: Number(e.target.value) })} /></label>

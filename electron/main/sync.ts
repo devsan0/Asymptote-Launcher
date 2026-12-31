@@ -13,6 +13,7 @@ interface ManagedState { files: Record<string, string> }
 export interface PackTarget {
   minecraftVersion: string
   loader: LoaderKind
+  downloadMods?: boolean
 }
 
 export class PackCompatibilityError extends Error {
@@ -152,23 +153,39 @@ function report(manifest: PackManifest, changed: ManagedFile[], removedFiles: nu
   }
 }
 
+function isModPath(relative: string) {
+  return relative.startsWith('mods/') && /\.jar$/i.test(relative)
+}
+
+/** Files that should be checked and downloaded for the current settings. */
+function includedFiles(manifest: PackManifest, target?: PackTarget): ManagedFile[] {
+  return target?.downloadMods === false ? manifest.files.filter((file) => !isModPath(file.path)) : manifest.files
+}
+
 async function orphanedFiles(manifest: PackManifest) {
   const expected = new Set(manifest.files.map((file) => file.path))
   return Object.keys(readState().files).filter((file) => !expected.has(file))
+}
+
+/** Launcher-managed orphans that can be removed; mods stay untouched when mod downloads are disabled. */
+async function removableOrphans(manifest: PackManifest, target?: PackTarget) {
+  const orphans = await orphanedFiles(manifest)
+  return target?.downloadMods === false ? orphans.filter((relative) => !isModPath(relative)) : orphans
 }
 
 export async function checkPack(url: string, emit: Emit, target?: PackTarget): Promise<SyncReport> {
   emit({ phase: 'manifest', message: 'Проверяем манифест GitHub…', current: 0, total: 1 })
   const manifest = await fetchManifest(url)
   assertCompatible(manifest, target)
-  emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: 0, total: manifest.files.length })
+  const files = includedFiles(manifest, target)
+  emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: 0, total: files.length })
   const changed: ManagedFile[] = []
-  for (let index = 0; index < manifest.files.length; index += 1) {
-    const file = manifest.files[index]
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index]
     if (await needsUpdate(file)) changed.push(file)
-    emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: index + 1, total: manifest.files.length, fileName: path.basename(file.path) })
+    emit({ phase: 'verify', message: 'Сверяем локальные файлы…', current: index + 1, total: files.length, fileName: path.basename(file.path) })
   }
-  const removed = (await orphanedFiles(manifest)).length
+  const removed = (await removableOrphans(manifest, target)).length
   return report(manifest, changed, removed, changed.length || removed ? 'updates' : 'current')
 }
 
@@ -211,7 +228,7 @@ async function mapLimit<T>(items: T[], limit: number, worker: (item: T) => Promi
 export async function syncPack(url: string, emit: Emit, target?: PackTarget): Promise<SyncReport> {
   const initial = await checkPack(url, emit, target)
   const manifest = await fetchManifest(url)
-  const changed = manifest.files.filter((file) => initial.files.some((candidate) => candidate.path === file.path))
+  const changed = includedFiles(manifest, target).filter((file) => initial.files.some((candidate) => candidate.path === file.path))
   let completedBytes = 0
   let completedFiles = 0
   await mapLimit(changed, 4, async (file) => {
@@ -228,7 +245,7 @@ export async function syncPack(url: string, emit: Emit, target?: PackTarget): Pr
   const state = readState()
   const nextFiles: Record<string, string> = {}
   for (const file of manifest.files) nextFiles[file.path] = file.sha256
-  const removed = await orphanedFiles(manifest)
+  const removed = await removableOrphans(manifest, target)
   for (const relative of removed) {
     if (state.files[relative]) {
       await fs.promises.rm(localPath(relative), { force: true })

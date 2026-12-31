@@ -27,13 +27,23 @@ export interface CustomTheme {
   text: string
 }
 
+export interface VersionPreset {
+  id: string
+  name: string
+  minecraftVersion: string
+  loader: LoaderKind
+  loaderVersion: string
+}
+
 export interface LauncherSettings {
   serverName: string
   serverAddress: string
   manifestUrl: string
+  downloadMods: boolean
   minecraftVersion: string
   loader: LoaderKind
   loaderVersion: string
+  versionPresets: VersionPreset[]
   memoryGb: number
   autoConnect: boolean
   closeOnLaunch: boolean

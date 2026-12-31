@@ -39,9 +39,19 @@ function sameSettings(a: LauncherSettings, b: LauncherSettings) {
   return a.serverName === b.serverName
     && a.serverAddress === b.serverAddress
     && a.manifestUrl === b.manifestUrl
+    && a.downloadMods === b.downloadMods
     && a.minecraftVersion === b.minecraftVersion
     && a.loader === b.loader
     && a.loaderVersion === b.loaderVersion
+    && a.versionPresets.length === b.versionPresets.length
+    && a.versionPresets.every((preset, index) => {
+      const other = b.versionPresets[index]
+      return preset === other || (preset.id === other.id
+        && preset.name === other.name
+        && preset.minecraftVersion === other.minecraftVersion
+        && preset.loader === other.loader
+        && preset.loaderVersion === other.loaderVersion)
+    })
     && a.memoryGb === b.memoryGb
     && a.autoConnect === b.autoConnect
     && a.closeOnLaunch === b.closeOnLaunch

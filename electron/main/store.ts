@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import type { Account, LauncherSettings } from '../../src/types/launcher'
 import { DEFAULT_HERO_IMAGE, DEFAULT_HERO_SHADE, DEFAULT_HERO_TRANSPARENCY, normalizeCustomGallery, normalizeHeroImage, normalizeHeroShade, normalizeHeroTransparency } from '../../src/lib/galleryCatalog'
 import { DEFAULT_THEME, normalizeCustomThemes, normalizeTheme } from '../../src/lib/themeCatalog'
+import { normalizeVersionPresets } from '../../src/lib/versionPresets'
 import { clampMemory } from './memory'
 import { isLoaderKind, isLoaderVersion, isMinecraftVersion } from './versions'
 
@@ -12,9 +13,11 @@ const defaultSettings: LauncherSettings = {
   serverName: 'Asymptote',
   serverAddress: '',
   manifestUrl: 'https://raw.githubusercontent.com/devsan0/List-modpack-MCLauncher-1.21.1/main/manifest.json',
+  downloadMods: true,
   minecraftVersion: '1.21.1',
   loader: 'neoforge',
   loaderVersion: '21.1.268',
+  versionPresets: [],
   memoryGb: 8,
   autoConnect: false,
   closeOnLaunch: false,
@@ -85,15 +88,18 @@ export function getSettings(): LauncherSettings {
   if (loader === 'vanilla' || (loaderVersion && !isLoaderVersion(loaderVersion))) loaderVersion = ''
   const customGallery = normalizeCustomGallery(value.customGallery)
   const customThemes = normalizeCustomThemes(value.customThemes)
+  const versionPresets = normalizeVersionPresets(value.versionPresets)
   return {
     serverName: value.serverName || defaultSettings.serverName,
     serverAddress: value.serverAddress || '',
     // Older builds shipped an OWNER/REPO placeholder. Replace it with the
     // real public pack so a fresh install works without opening settings.
     manifestUrl: !savedManifest || /OWNER\/REPO/i.test(savedManifest) ? defaultSettings.manifestUrl : savedManifest,
+    downloadMods: value.downloadMods !== false,
     minecraftVersion,
     loader,
     loaderVersion,
+    versionPresets,
     memoryGb: clampMemory(value.memoryGb),
     autoConnect: value.autoConnect === true,
     closeOnLaunch: value.closeOnLaunch === true,
@@ -118,15 +124,18 @@ export function saveSettings(input: LauncherSettings): LauncherSettings {
   if (loaderVersion && !isLoaderVersion(loaderVersion)) throw new Error('Некорректная версия ядра.')
   const customGallery = normalizeCustomGallery(input.customGallery)
   const customThemes = normalizeCustomThemes(input.customThemes)
+  const versionPresets = normalizeVersionPresets(input.versionPresets)
   const next: LauncherSettings = {
     ...current,
     ...input,
     minecraftVersion,
     loader,
     loaderVersion,
+    versionPresets,
     serverName: String(input.serverName).trim().slice(0, 60) || 'Asymptote',
     serverAddress: String(input.serverAddress).trim().slice(0, 255),
     manifestUrl: String(input.manifestUrl).trim(),
+    downloadMods: input.downloadMods !== false,
     memoryGb: clampMemory(input.memoryGb),
     theme: normalizeTheme(input.theme, customThemes),
     customThemes,

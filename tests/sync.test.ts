@@ -163,4 +163,57 @@ describe('GitHub pack synchronization', () => {
     await expect(syncPack('https://cdn.test/manifest.json', vi.fn(), { minecraftVersion: '1.20.1', loader: 'neoforge' })).rejects.toThrow(/Minecraft 1\.21\.1/)
     await expect(syncPack('https://cdn.test/manifest.json', vi.fn(), { minecraftVersion: '1.21.1', loader: 'fabric' })).rejects.toThrow(/NeoForge/)
   })
+  it('downloads only configs when mod downloads are disabled', async () => {
+    const config = Buffer.from('difficulty=hard\n')
+    const configHash = crypto.createHash('sha256').update(config).digest('hex')
+    const withConfig = {
+      ...manifest,
+      files: [
+        ...manifest.files,
+        { path: 'config/server.toml', url: 'https://cdn.test/config/server.toml', sha256: configHash, size: config.length },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const value = String(url)
+      if (value.endsWith('manifest.json')) return new Response(JSON.stringify(withConfig), { status: 200 })
+      if (value.endsWith('test.jar')) return new Response(content, { status: 200 })
+      if (value.endsWith('server.toml')) return new Response(config, { status: 200 })
+      return new Response('missing', { status: 404 })
+    }))
+    const noMods = { minecraftVersion: '1.21.1', loader: 'neoforge' as const, downloadMods: false }
+    const check = await checkPack('https://cdn.test/manifest.json', vi.fn(), noMods)
+    expect(check.changedFiles).toBe(1)
+    expect(check.files.map((file) => file.path)).toEqual(['config/server.toml'])
+    const result = await syncPack('https://cdn.test/manifest.json', vi.fn(), noMods)
+    expect(result.status).toBe('synced')
+    expect(fs.readFileSync(path.join(testRoot, 'minecraft', 'config', 'server.toml'), 'utf8')).toBe('difficulty=hard\n')
+    expect(fs.existsSync(path.join(testRoot, 'minecraft', 'mods', 'test.jar'))).toBe(false)
+
+    const withMods = { ...noMods, downloadMods: true }
+    const enabledCheck = await checkPack('https://cdn.test/manifest.json', vi.fn(), withMods)
+    expect(enabledCheck.changedFiles).toBe(1)
+    expect(enabledCheck.files.map((file) => file.path)).toEqual(['mods/test.jar'])
+    await syncPack('https://cdn.test/manifest.json', vi.fn(), withMods)
+    expect(fs.readFileSync(path.join(testRoot, 'minecraft', 'mods', 'test.jar')).equals(content)).toBe(true)
+  })
+  it('does not remove launcher-managed mods while mod downloads are disabled', async () => {
+    const data = path.join(testRoot, 'launcher-data')
+    const mods = path.join(testRoot, 'minecraft', 'mods')
+    const configDir = path.join(testRoot, 'minecraft', 'config')
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(mods, { recursive: true })
+    fs.mkdirSync(configDir, { recursive: true })
+    fs.writeFileSync(path.join(data, 'managed-files.json'), JSON.stringify({ files: { 'mods/old.jar': 'old-hash', 'config/old.toml': 'old-hash' } }))
+    fs.writeFileSync(path.join(mods, 'old.jar'), 'old')
+    fs.writeFileSync(path.join(configDir, 'old.toml'), 'old')
+    const noMods = { minecraftVersion: '1.21.1', loader: 'neoforge' as const, downloadMods: false }
+    const check = await checkPack('https://cdn.test/manifest.json', vi.fn(), noMods)
+    expect(check.removedFiles).toBe(1)
+    expect(check.files).toEqual([])
+    const result = await syncPack('https://cdn.test/manifest.json', vi.fn(), noMods)
+    expect(result.removedFiles).toBe(1)
+    expect(fs.existsSync(path.join(mods, 'old.jar'))).toBe(true)
+    expect(fs.existsSync(path.join(configDir, 'old.toml'))).toBe(false)
+    expect(fs.existsSync(path.join(mods, 'test.jar'))).toBe(false)
+  })
 })
